@@ -1,6 +1,7 @@
 import express from "express";
 import PDFDocument from "pdfkit";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { access } from "node:fs/promises";
 import yazl from "yazl";
 import {
@@ -50,6 +51,8 @@ import {
 } from "../schemas.js";
 import { validate } from "../validation.js";
 
+const concordLogoPath = fileURLToPath(new URL("../../public/concord-logo.png", import.meta.url));
+
 function toAttachment(file) {
   const fileExtension = path.extname(file.fileName).slice(1).toUpperCase();
   return {
@@ -97,18 +100,67 @@ function createReportPdf(report, attachments) {
     document.once("end", () => resolve(Buffer.concat(chunks)));
     document.once("error", reject);
 
-    document.fillColor("#202b3d").fontSize(22).text(report.title);
-    document.moveDown(0.7);
-    document.fillColor("#536177").fontSize(10)
-      .text(`Report ID: ${report.id}`)
-      .text(`Project: ${report.projectName}`)
-      .text(`Report date: ${report.reportDate}`)
+    const headerTop = document.page.margins.top;
+    const logoSize = 58;
+    document.image(concordLogoPath, (document.page.width - logoSize) / 2, headerTop, {
+      fit: [logoSize, logoSize],
+    });
+    document.fillColor("#354258").font("Helvetica-Bold").fontSize(9)
+      .text("CONCORD STARS CONTRACTING L.L.C.", document.page.margins.left, headerTop + logoSize + 6, {
+        align: "center",
+        width: document.page.width - document.page.margins.left - document.page.margins.right,
+      });
+    document.y = headerTop + logoSize + 29;
+    document.x = document.page.margins.left;
+    document.fillColor("#202b3d").font("Helvetica").fontSize(22).text(report.title);
+    document.moveDown(0.8);
+
+    const columns = [
+      { label: "REPORT ID", value: String(report.id), width: 53 },
+      { label: "PROJECT NAME", value: report.projectName, width: 91 },
+      { label: "TITLE", value: report.title, width: 87 },
+      { label: "DESCRIPTION", value: report.description || "No description provided.", width: 181 },
+      { label: "DATE OF REPORT", value: report.reportDate, width: 75 },
+    ];
+    const tableX = document.x;
+    const padding = 5;
+    const headerHeight = 28;
+    const rowHeight = Math.max(...columns.map((column) => {
+      document.font("Helvetica").fontSize(8);
+      return document.heightOfString(column.value, {
+        width: column.width - padding * 2,
+        lineGap: 2,
+      }) + padding * 2;
+    }));
+    let tableY = document.y;
+
+    const drawCell = (x, y, width, height, text, isHeader) => {
+      document.rect(x, y, width, height)
+        .fillAndStroke(isHeader ? "#edf3f9" : "#ffffff", "#d5dde7");
+      document.fillColor(isHeader ? "#354258" : "#455369")
+        .font(isHeader ? "Helvetica-Bold" : "Helvetica")
+        .fontSize(isHeader ? 7 : 8)
+        .text(text, x + padding, y + padding, {
+          width: width - padding * 2,
+          lineGap: 2,
+        });
+    };
+
+    if (tableY + headerHeight + rowHeight > document.page.height - document.page.margins.bottom) {
+      document.addPage();
+      tableY = document.y;
+    }
+
+    let columnX = tableX;
+    for (const column of columns) {
+      drawCell(columnX, tableY, column.width, headerHeight, column.label, true);
+      drawCell(columnX, tableY + headerHeight, column.width, rowHeight, column.value, false);
+      columnX += column.width;
+    }
+    document.y = tableY + headerHeight + rowHeight + 24;
+    document.x = document.page.margins.left;
+    document.fillColor("#536177").font("Helvetica").fontSize(10)
       .text(`Uploaded by: ${report.uploaderName}`);
-    document.moveDown(1);
-    document.fillColor("#202b3d").fontSize(13).text("Description");
-    document.moveDown(0.35);
-    document.fillColor("#455369").fontSize(10)
-      .text(report.description || "No description provided.", { lineGap: 3 });
     document.moveDown(1);
     document.fillColor("#202b3d").fontSize(13).text("Evidence");
     document.moveDown(0.35);
@@ -128,6 +180,12 @@ function projectArchiveFileName(projectName) {
   return `${safeName}-reports.zip`;
 }
 
+function reportDateRangeFileName(fileName, fromDate, toDate) {
+  if (!fromDate && !toDate) return fileName;
+  const dateRange = `${fromDate || "beginning"}-to-${toDate || "present"}`;
+  return fileName.replace(/\.zip$/i, `-${dateRange}.zip`);
+}
+
 function projectArchiveFolder(report) {
   const safeName = report.projectName.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+/, "").slice(0, 80) || "project";
   return `${report.projectId}-${safeName}`;
@@ -135,7 +193,7 @@ function projectArchiveFolder(report) {
 
 function reportArchiveFolder(report) {
   const safeTitle = report.title.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+/, "").slice(0, 80) || "report";
-  return `${report.id}-${safeTitle}`;
+  return `${report.reportDate}-${report.id}-${safeTitle}`;
 }
 
 function streamZipFile(zipFile, res, next) {
@@ -378,7 +436,8 @@ export function createReportsRouter({ db, maxUploadBytes }) {
     ));
   }));
 
-  router.get("/projects/export", requireProjectReportManager, asyncRoute(async (req, res, next) => {
+  router.get("/projects/export", requireProjectReportManager, validate(reportQuerySchema, "query"), asyncRoute(async (req, res, next) => {
+    const { fromDate, toDate } = req.validated.query;
     const projectFilters = [eq(projects.active, true)];
     if (!hasAdminAccess(req.identity.role)) {
       projectFilters.push(inArray(projects.id, req.identity.projectManagerProjectIds.map(Number)));
@@ -413,6 +472,8 @@ export function createReportsRouter({ db, maxUploadBytes }) {
         inArray(reports.projectId, projectIds),
         eq(projects.active, true),
         isNull(reports.archivedAt),
+        ...(fromDate ? [gte(reports.reportDate, fromDate)] : []),
+        ...(toDate ? [lte(reports.reportDate, toDate)] : []),
       ))
       .orderBy(asc(projects.name), desc(reports.reportDate), desc(reports.createdAt));
 
@@ -432,13 +493,15 @@ export function createReportsRouter({ db, maxUploadBytes }) {
     const zipFile = new yazl.ZipFile();
     await addReportEntries(zipFile, reportRows, attachmentRows, true);
 
-    res.attachment(hasAdminAccess(req.identity.role) ? "all-projects-reports.zip" : "assigned-projects-reports.zip");
+    const archiveName = hasAdminAccess(req.identity.role) ? "all-projects-reports.zip" : "assigned-projects-reports.zip";
+    res.attachment(reportDateRangeFileName(archiveName, fromDate, toDate));
     res.setHeader("X-Content-Type-Options", "nosniff");
     streamZipFile(zipFile, res, next);
   }));
 
-  router.get("/project/:projectId/export", requireProjectReportManager, validate(projectIdParamsSchema, "params"), asyncRoute(async (req, res, next) => {
+  router.get("/project/:projectId/export", requireProjectReportManager, validate(projectIdParamsSchema, "params"), validate(reportQuerySchema, "query"), asyncRoute(async (req, res, next) => {
     const projectId = req.validated.params.projectId;
+    const { fromDate, toDate } = req.validated.query;
     if (!canManageProjectReports(req.identity, projectId)) {
       throw new HttpError(403, "You can only export reports from your assigned projects.");
     }
@@ -461,6 +524,8 @@ export function createReportsRouter({ db, maxUploadBytes }) {
         eq(projects.id, projectId),
         eq(projects.active, true),
         isNull(reports.archivedAt),
+        ...(fromDate ? [gte(reports.reportDate, fromDate)] : []),
+        ...(toDate ? [lte(reports.reportDate, toDate)] : []),
       ))
       .orderBy(desc(reports.reportDate), desc(reports.createdAt));
 
@@ -479,7 +544,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
     const zipFile = new yazl.ZipFile();
     await addReportEntries(zipFile, reportRows, attachmentRows);
 
-    res.attachment(projectArchiveFileName(reportRows[0].projectName));
+    res.attachment(reportDateRangeFileName(projectArchiveFileName(reportRows[0].projectName), fromDate, toDate));
     res.setHeader("X-Content-Type-Options", "nosniff");
     streamZipFile(zipFile, res, next);
   }));

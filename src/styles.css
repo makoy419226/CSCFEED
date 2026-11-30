@@ -232,6 +232,7 @@ td { height: 65px; padding: 9px 12px; border-bottom: 1px solid #f0f2f5; color: #
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .report-cell { display: flex; align-items: center; gap: 10px; }
+.report-id-cell { color: #78859a; font-variant-numeric: tabular-nums; }
 .file-icon { display: grid; width: 34px; height: 36px; flex: 0 0 auto; place-items: center; border: 1px solid var(--brand-blue-border); border-radius: 7px; color: var(--brand-action); background: var(--brand-blue-soft); }
 .report-copy { display: grid; min-width: 200px; gap: 4px; }
 .report-open { padding: 0; border: 0; color: inherit; background: transparent; text-align: left; cursor: pointer; }

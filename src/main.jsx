@@ -477,8 +477,8 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [summaryPopover, setSummaryPopover] = useState(null);
   const [projectFilter, setProjectFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [dateFromFilter, setDateFromFilter] = useState("");
-  const [dateToFilter, setDateToFilter] = useState("");
+  const [dateFromFilter, setDateFromFilter] = useState(today);
+  const [dateToFilter, setDateToFilter] = useState(today);
   const [reports, setReports] = useState([]);
   const [selectedReportIds, setSelectedReportIds] = useState([]);
   const [isDeletingReports, setIsDeletingReports] = useState(false);
@@ -1274,9 +1274,17 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
   const exportProjectReports = (project) => {
     if (!canManageProjectReports) return;
+    if (hasInvalidDateRange) {
+      setNotice("Start date must be on or before end date.");
+      return;
+    }
+    const query = new URLSearchParams();
+    if (dateFromFilter) query.set("fromDate", dateFromFilter);
+    if (dateToFilter) query.set("toDate", dateToFilter);
+    const queryString = query.toString();
     const link = document.createElement("a");
-    link.href = `/api/reports/project/${encodeURIComponent(project.id)}/export`;
-    link.download = `${project.name}-reports.zip`;
+    link.href = `/api/reports/project/${encodeURIComponent(project.id)}/export${queryString ? `?${queryString}` : ""}`;
+    link.download = `${project.name}-reports${dateFromFilter || dateToFilter ? `-${dateFromFilter || "beginning"}-to-${dateToFilter || "present"}` : ""}.zip`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -1284,9 +1292,17 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
   const exportAllProjectReports = () => {
     if (!canManageProjectReports) return;
+    if (hasInvalidDateRange) {
+      setNotice("Start date must be on or before end date.");
+      return;
+    }
+    const query = new URLSearchParams();
+    if (dateFromFilter) query.set("fromDate", dateFromFilter);
+    if (dateToFilter) query.set("toDate", dateToFilter);
+    const queryString = query.toString();
     const link = document.createElement("a");
-    link.href = "/api/reports/projects/export";
-    link.download = isProjectManager ? "assigned-projects-reports.zip" : "all-projects-reports.zip";
+    link.href = `/api/reports/projects/export${queryString ? `?${queryString}` : ""}`;
+    link.download = `${isProjectManager ? "assigned-projects-reports" : "all-projects-reports"}${dateFromFilter || dateToFilter ? `-${dateFromFilter || "beginning"}-to-${dateToFilter || "present"}` : ""}.zip`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -1836,7 +1852,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                   </div>
                   <div className="project-report-folder-actions">
                     {projectFilter !== "all" && isAdministrator && <button className="text-button" type="button" onClick={() => setProjectFilter("all")}>All project reports <ArrowUpRight size={15} /></button>}
-                    {projectsWithReports.length > 0 && reports.length > 0 && <button className="button button-secondary" type="button" aria-label={isProjectManager ? "Export all assigned project reports as a ZIP" : "Export all project reports as a ZIP"} onClick={exportAllProjectReports}>
+                    {projectsWithReports.length > 0 && reports.length > 0 && <button className="button button-secondary" type="button" disabled={hasInvalidDateRange} title={dateFromFilter || dateToFilter ? `Exports reports from ${dateFromFilter || "any date"} to ${dateToFilter || "any date"}` : "Exports all dates"} aria-label={isProjectManager ? "Export all assigned project reports as a ZIP" : "Export all project reports as a ZIP"} onClick={exportAllProjectReports}>
                       <ArrowDownToLine size={15} />{isProjectManager ? "Export all assigned ZIP" : "Export all ZIP"}
                     </button>}
                   </div>
@@ -1864,7 +1880,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                     <h2>{!canManageProjectReports ? "Dated report log" : projectFilter === "all" ? "Recent reports" : projects.find((project) => project.id === projectFilter)?.name}</h2>
                     <p>{filteredReports.length} reports {!canManageProjectReports ? "in your history" : projectFilter !== "all" ? "in this project" : "across your projects"}</p>
                   </div>
-                  {canManageProjectReports && projectFilter !== "all" && projects.find((project) => project.id === projectFilter) && <button className="button button-secondary" type="button" onClick={() => exportProjectReports(projects.find((project) => project.id === projectFilter))}><ArrowDownToLine size={15} /> Export project ZIP</button>}
+                  {canManageProjectReports && projectFilter !== "all" && projects.find((project) => project.id === projectFilter) && <button className="button button-secondary" type="button" disabled={hasInvalidDateRange} title={dateFromFilter || dateToFilter ? `Exports reports from ${dateFromFilter || "any date"} to ${dateToFilter || "any date"}` : "Exports all dates"} onClick={() => exportProjectReports(projects.find((project) => project.id === projectFilter))}><ArrowDownToLine size={15} /> Export project ZIP</button>}
                   {activePage === "Overview" && isAdministrator && <button className="text-button" onClick={() => navigate("Reports")}>View all reports <ArrowUpRight size={15} /></button>}
                 </div>
                 {isSuperUser && <div className="report-selection-toolbar">
@@ -1916,7 +1932,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
                 <div className="table-wrap desktop-report-table">
                   <table className="report-history-table">
-                    <thead><tr>{isSuperUser && <th><span className="sr-only">Select report</span></th>}<th>TITLE</th><th>DESCRIPTION</th><th>PROJECT</th>{canManageProjectReports && <th>UPLOADED BY</th>}<th>DATE</th><th>FILE</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                    <thead><tr>{isSuperUser && <th><span className="sr-only">Select report</span></th>}<th>REPORT ID</th><th>TITLE</th><th>DESCRIPTION</th><th>PROJECT</th>{canManageProjectReports && <th>UPLOADED BY</th>}<th>DATE</th><th>FILE</th><th><span className="sr-only">Actions</span></th></tr></thead>
                     <tbody>
                       {filteredReports.map((report) => {
                         const project = projects.find((item) => item.id === report.projectId);
@@ -1939,6 +1955,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                               toggleReportSelection(report.id, false);
                             }}
                           /></td>}
+                          <td className="report-id-cell" data-label="Report ID">{report.id}</td>
                           <td className="report-cell" data-label="Title"><span className="file-icon"><FileText size={18} /></span><button className="report-copy report-open" onClick={() => setSelectedReport(report)} aria-label={`View details for ${report.title}`}><strong>{report.title}</strong></button></td>
                           <td className="report-description-cell" data-label="Description"><span>{report.description || "—"}</span></td>
                           <td data-label="Project"><span className={`project-tag tag-${project?.color}`}>{project?.shortName}</span></td>
@@ -1953,7 +1970,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                           </div></td>
                         </tr>;
                       })}
-                      {filteredReports.length === 0 && <tr><td className="empty-state" colSpan={(canManageProjectReports ? 7 : 6) + (isSuperUser ? 1 : 0)}><span className="empty-icon"><File size={20} /></span><strong>{canManageProjectReports ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</td></tr>}
+                      {filteredReports.length === 0 && <tr><td className="empty-state" colSpan={(canManageProjectReports ? 8 : 7) + (isSuperUser ? 1 : 0)}><span className="empty-icon"><File size={20} /></span><strong>{canManageProjectReports ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</td></tr>}
                     </tbody>
                   </table>
                 </div>

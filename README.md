@@ -42,8 +42,8 @@ If either saved local role password is rejected, `npm run dev:local` offers an i
 - Open each employee's dated report log from the manpower directory to review report details and attachments.
 - Add a report with a project, date, signed-in user, title, description, and multiple file attachments, with a confirmation before upload.
 - Preview attached images, PDFs, DOCX/CSV text, and XLSX/CSV tables in the browser; older DOC/XLS files can be downloaded.
-- Download a report package as a ZIP containing a PDF summary and all evidence attachments in an `evidence/` folder; individual attachments can also be downloaded separately.
-- Export a project ZIP containing a PDF summary and evidence files for every active report, or export all accessible projects in one ZIP organized into project folders; Project Managers are restricted to their assigned projects.
+- Download a report package as a ZIP containing an A4 portrait PDF summary with a table for report ID, project name, title, description, and report date, plus all evidence attachments in an `evidence/` folder; individual attachments can also be downloaded separately.
+- Report logs default to today's reports across projects; the inclusive start and end date filters can be changed or cleared. Project/all-project ZIP exports use the selected dates and group reports into project folders with each report folder named by its report date; Project Managers are restricted to their assigned projects.
 - Store and stream uploaded files from server-local storage.
 - View project cards and report counts.
 

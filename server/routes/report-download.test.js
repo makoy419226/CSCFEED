@@ -91,15 +91,20 @@ function createDb(role, report, attachments = []) {
 
 function createProjectExportDb(projectManagerProjectIds, reportRows, attachmentRows) {
   let selectCalls = 0;
+  const whereConditions = [];
   const ids = Array.isArray(projectManagerProjectIds) ? projectManagerProjectIds : [projectManagerProjectIds];
   return {
+    whereConditions,
     select() {
       const call = ++selectCalls;
       return {
         from() { return this; },
         innerJoin() { return this; },
         leftJoin() { return this; },
-        where() { return this; },
+        where(condition) {
+          whereConditions.push({ call, condition });
+          return this;
+        },
         async limit() {
           return [{
             id: 8,
@@ -229,7 +234,10 @@ test("report download packages a PDF summary with every evidence file", async ()
     assert.ok(packageEntries.includes("report.pdf"));
     assert.ok(packageEntries.includes("evidence/site-photo.jpg"));
     assert.ok(packageEntries.includes("evidence/site-photo-2.jpg"));
-    assert.equal(entries.get("report.pdf").subarray(0, 5).toString(), "%PDF-");
+    const reportPdf = entries.get("report.pdf");
+    assert.equal(reportPdf.subarray(0, 5).toString(), "%PDF-");
+    assert.match(reportPdf.toString("latin1"), /\/MediaBox \[0 0 595\.28 841\.89\]/);
+    assert.match(reportPdf.toString("latin1"), /\/Subtype \/Image/);
     assert.equal(entries.get("evidence/site-photo.jpg").toString(), "first evidence");
     assert.equal(entries.get("evidence/site-photo-2.jpg").toString(), "second evidence");
     assert.equal(packageData.subarray(-22, -18).toString("latin1"), "PK\u0005\u0006");
@@ -292,21 +300,28 @@ test("Project Manager project export includes a PDF and evidence for each assign
     { id: 32, reportId: 22, fileName: "second.pdf", storageKey: secondKey, fileSizeBytes: 22 },
   ];
 
+  const db = createProjectExportDb([5, 6], reportRows, attachmentRows);
   await withReportsApp(
-    createProjectExportDb([5, 6], reportRows, attachmentRows),
+    db,
     async (get) => {
       const response = await get();
       const archive = Buffer.from(await response.arrayBuffer());
       const entries = readZipEntries(archive);
+      const reportFilter = db.whereConditions.find(({ call }) => call === 3);
+      const filterValues = readSqlParts(reportFilter.condition)
+        .filter((part) => part.type === "parameter")
+        .map((part) => part.value);
 
       assert.equal(response.status, 200);
-      assert.match(response.headers.get("content-disposition"), /Project_A-reports\.zip/);
-      assert.equal(entries.get("21-Daily_progress/report.pdf").subarray(0, 5).toString(), "%PDF-");
-      assert.equal(entries.get("21-Daily_progress/evidence/first.jpg").toString(), "first project evidence");
-      assert.equal(entries.get("22-Equipment_update/report.pdf").subarray(0, 5).toString(), "%PDF-");
-      assert.equal(entries.get("22-Equipment_update/evidence/second.pdf").toString(), "second project evidence");
+      assert.match(response.headers.get("content-disposition"), /Project_A-reports-2026-11-26-to-2026-11-27\.zip/);
+      assert.ok(filterValues.includes("2026-11-26"));
+      assert.ok(filterValues.includes("2026-11-27"));
+      assert.equal(entries.get("2026-11-27-21-Daily_progress/report.pdf").subarray(0, 5).toString(), "%PDF-");
+      assert.equal(entries.get("2026-11-27-21-Daily_progress/evidence/first.jpg").toString(), "first project evidence");
+      assert.equal(entries.get("2026-11-26-22-Equipment_update/report.pdf").subarray(0, 5).toString(), "%PDF-");
+      assert.equal(entries.get("2026-11-26-22-Equipment_update/evidence/second.pdf").toString(), "second project evidence");
     },
-    "/project/5/export",
+    "/project/5/export?fromDate=2026-11-26&toDate=2026-11-27",
   );
 });
 
@@ -359,12 +374,18 @@ test("Project Manager bulk export groups all assigned projects into their own fo
       .map((part) => Number(part.value));
 
     assert.equal(response.status, 200);
-    assert.match(response.headers.get("content-disposition"), /assigned-projects-reports\.zip/);
+    assert.match(response.headers.get("content-disposition"), /assigned-projects-reports-2026-11-26-to-2026-11-27\.zip/);
     assert.ok(projectScopeValues.includes(5));
     assert.ok(projectScopeValues.includes(6));
-    assert.equal(entries.get("5-Project_A/41-Daily_progress/evidence/first.jpg").toString(), "first assigned project evidence");
-    assert.equal(entries.get("5-Project_A/41-Daily_progress/report.pdf").subarray(0, 5).toString(), "%PDF-");
-    assert.equal(entries.get("6-Project_B/42-Equipment_update/evidence/second.pdf").toString(), "second assigned project evidence");
-    assert.equal(entries.get("6-Project_B/42-Equipment_update/report.pdf").subarray(0, 5).toString(), "%PDF-");
-  }, "/projects/export");
+    const reportFilter = db.whereConditions.find(({ call }) => call === 4);
+    const filterValues = readSqlParts(reportFilter.condition)
+      .filter((part) => part.type === "parameter")
+      .map((part) => part.value);
+    assert.ok(filterValues.includes("2026-11-26"));
+    assert.ok(filterValues.includes("2026-11-27"));
+    assert.equal(entries.get("5-Project_A/2026-11-27-41-Daily_progress/evidence/first.jpg").toString(), "first assigned project evidence");
+    assert.equal(entries.get("5-Project_A/2026-11-27-41-Daily_progress/report.pdf").subarray(0, 5).toString(), "%PDF-");
+    assert.equal(entries.get("6-Project_B/2026-11-26-42-Equipment_update/evidence/second.pdf").toString(), "second assigned project evidence");
+    assert.equal(entries.get("6-Project_B/2026-11-26-42-Equipment_update/report.pdf").subarray(0, 5).toString(), "%PDF-");
+  }, "/projects/export?fromDate=2026-11-26&toDate=2026-11-27");
 });
