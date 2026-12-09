@@ -3,12 +3,14 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAuthRouter } from "./routes/auth.js";
+import { createBackupRouter } from "./routes/backup.js";
 import { createManpowerRouter } from "./routes/manpower.js";
 import { createProjectsRouter } from "./routes/projects.js";
 import { createReportsRouter } from "./routes/reports.js";
 import { handleError, HttpError } from "./errors.js";
+import { storageRoot } from "./storage/local.js";
 
-export function createApp({ db, ready, startupError = () => null, maxUploadBytes }) {
+export function createApp({ db, client, ready, startupError = () => null, maxUploadBytes }) {
   const app = express();
   const isProduction = process.env.NODE_ENV === "production";
 
@@ -34,6 +36,7 @@ export function createApp({ db, ready, startupError = () => null, maxUploadBytes
     return next();
   };
   app.use("/api/projects", requireReady, createProjectsRouter({ db, ready }));
+  app.use("/api/backup", requireReady, createBackupRouter({ db, client, storageRoot }));
   app.use("/api/manpower", requireReady, createManpowerRouter({ db }));
   app.use("/api/reports", requireReady, createReportsRouter({ db, maxUploadBytes }));
   app.use("/api", (_req, res) => {

@@ -460,6 +460,16 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
 .admin-settings-security-note { display: flex; align-items: flex-start; gap: 8px; padding: 10px 11px; border: 1px solid var(--brand-blue-border); border-radius: 7px; color: #75849a; background: var(--brand-blue-soft); font-size: 10px; line-height: 1.5; }
 .admin-settings-security-note svg { flex: 0 0 auto; color: var(--brand-action); }
 .admin-settings-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid #edf0f4; }
+.backup-settings-content { display: grid; gap: 16px; padding: 0 19px 20px; }
+.backup-settings-action { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--brand-blue-border); border-radius: 8px; background: var(--brand-blue-soft); }
+.backup-settings-action > div { display: grid; gap: 4px; }
+.backup-settings-action strong { color: #43536b; font-size: 11px; }
+.backup-settings-action p { margin: 0; color: #8290a3; font-size: 10px; line-height: 1.5; }
+.backup-settings-action .button { min-height: 34px; flex: 0 0 auto; gap: 5px; padding: 0 9px; font-size: 10px; }
+.backup-restore-form { display: grid; gap: 13px; }
+.backup-warning { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 11px; border: 1px solid #f0d7b4; border-radius: 7px; color: #806344; background: #fff8ed; font-size: 10px; line-height: 1.5; }
+.backup-warning svg { flex: 0 0 auto; color: #a56d25; }
+.backup-success { margin: 0; color: #28774f; font-size: 11px; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 .mobile-backdrop, .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 .mobile-backdrop { display: none; }

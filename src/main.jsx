@@ -1806,6 +1806,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
               profileError={profileError}
               isSaving={isSavingProfile}
               onSubmit={submitProfileSettings}
+              onLogout={onLogout}
               onReset={() => {
                 setProfileForm({ displayName: currentUser, currentPassword: "", newPassword: "", confirmPassword: "" });
                 setProfileError("");
@@ -2544,7 +2545,75 @@ function SummaryCards({ reports, projects, onSelect }) {
   </section>;
 }
 
-function AdminSettingsPage({ profileForm, setProfileForm, profileError, isSaving, onSubmit, onReset }) {
+function AdminSettingsPage({ profileForm, setProfileForm, profileError, isSaving, onSubmit, onLogout, onReset }) {
+  const [backupFile, setBackupFile] = useState(null);
+  const [backupPassword, setBackupPassword] = useState("");
+  const [backupError, setBackupError] = useState("");
+  const [backupNotice, setBackupNotice] = useState("");
+  const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+
+  const downloadBackup = async () => {
+    setBackupError("");
+    setBackupNotice("");
+    setIsDownloadingBackup(true);
+    try {
+      const response = await fetch("/api/backup/download", { credentials: "include" });
+      if (!response.ok) {
+        let message = "Unable to download the backup.";
+        try {
+          const result = await response.json();
+          if (typeof result.message === "string") message = result.message;
+        } catch {
+          // Keep the readable backup error when the API response is not JSON.
+        }
+        throw new Error(message);
+      }
+
+      const archive = await response.blob();
+      const contentDisposition = response.headers.get("content-disposition") || "";
+      const fileName = /filename="([^"]+)"/i.exec(contentDisposition)?.[1] || "cscfeed-backup.json";
+      const downloadUrl = URL.createObjectURL(archive);
+      const link = document.createElement("a");
+      link.href = downloadUrl;
+      link.download = fileName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      setBackupNotice("Backup downloaded. Store it somewhere secure and separate from this server.");
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Unable to download the backup.");
+    } finally {
+      setIsDownloadingBackup(false);
+    }
+  };
+
+  const restoreBackup = async (event) => {
+    event.preventDefault();
+    setBackupError("");
+    setBackupNotice("");
+    if (!backupFile) {
+      setBackupError("Choose a CSC Feed JSON backup file first.");
+      return;
+    }
+    if (!window.confirm("Restore this backup? This permanently replaces all current application records and uploaded files. Existing sessions will be revoked.")) return;
+
+    setIsRestoringBackup(true);
+    try {
+      const formData = new FormData();
+      formData.append("backup", backupFile);
+      formData.append("backupPassword", backupPassword);
+      const result = await apiRequest("/api/backup/restore", { method: "POST", body: formData });
+      setBackupNotice(result.message);
+      setBackupFile(null);
+      setBackupPassword("");
+      await onLogout();
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Unable to restore the backup.");
+    } finally {
+      setIsRestoringBackup(false);
+    }
+  };
+
   return <section className="admin-settings-page">
     <div className="page-heading">
       <div>
@@ -2577,6 +2646,38 @@ function AdminSettingsPage({ profileForm, setProfileForm, profileError, isSaving
           <button type="submit" className="button button-primary" disabled={isSaving}>{isSaving ? "Saving…" : "Save changes"}</button>
         </div>
       </form>
+    </section>
+    <section className="report-section admin-settings-card backup-settings-card" aria-labelledby="backup-settings-title">
+      <div className="section-heading">
+        <div><h2 id="backup-settings-title">Backup and restore</h2><p>Create a JSON savepoint or restore the application from a backup file.</p></div>
+      </div>
+      <div className="backup-settings-content">
+        <div className="backup-settings-action">
+          <div>
+            <strong>Download a full backup</strong>
+            <p>Includes manpower and admin accounts, projects, reports, credential records, and uploaded files.</p>
+          </div>
+          <button type="button" className="button button-secondary" disabled={isDownloadingBackup || isRestoringBackup} onClick={downloadBackup}>
+            <ArrowDownToLine size={15} />{isDownloadingBackup ? "Preparing…" : "Download backup"}
+          </button>
+        </div>
+        <form className="backup-restore-form" onSubmit={restoreBackup}>
+          <label className="form-label">Restore from JSON backup file
+            <input type="file" accept=".json,application/json" disabled={isRestoringBackup || isDownloadingBackup} onChange={(event) => setBackupFile(event.target.files?.[0] || null)} />
+          </label>
+          <label className="form-label">Current Super Admin password
+            <input type="password" autoComplete="current-password" required maxLength="72" value={backupPassword} disabled={isRestoringBackup || isDownloadingBackup} onChange={(event) => setBackupPassword(event.target.value)} />
+          </label>
+          <p className="backup-warning"><ShieldCheck size={16} /> Restore replaces all current application data and uploaded files. The JSON file contains sensitive account and credential data; keep it private. Server secrets such as PASSWORD_ENCRYPTION_KEY are not included. After restoring, you will be signed out and must sign in using the restored account.</p>
+          {backupError && <p className="field-error" role="alert">{backupError}</p>}
+          {backupNotice && <p className="backup-success" role="status">{backupNotice}</p>}
+          <div className="admin-settings-actions">
+            <button type="submit" className="button button-danger" disabled={isRestoringBackup || isDownloadingBackup || !backupFile}>
+              <Archive size={15} />{isRestoringBackup ? "Restoring…" : "Restore backup"}
+            </button>
+          </div>
+        </form>
+      </div>
     </section>
   </section>;
 }

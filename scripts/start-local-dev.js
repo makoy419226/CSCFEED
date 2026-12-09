@@ -455,10 +455,10 @@ async function grantRuntimeAccess(migrationClient, databaseUrl) {
   const ownerRole = quoteIdentifier(owner);
   await migrationClient.query(`GRANT USAGE ON SCHEMA cscfeed TO ${runtimeRole}`);
   await migrationClient.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA cscfeed TO ${runtimeRole}`);
-  await migrationClient.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA cscfeed TO ${runtimeRole}`);
+  await migrationClient.query(`GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA cscfeed TO ${runtimeRole}`);
   await migrationClient.query(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA cscfeed TO ${runtimeRole}`);
   await migrationClient.query(`ALTER DEFAULT PRIVILEGES FOR ROLE ${ownerRole} IN SCHEMA cscfeed GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${runtimeRole}`);
-  await migrationClient.query(`ALTER DEFAULT PRIVILEGES FOR ROLE ${ownerRole} IN SCHEMA cscfeed GRANT USAGE, SELECT ON SEQUENCES TO ${runtimeRole}`);
+  await migrationClient.query(`ALTER DEFAULT PRIVILEGES FOR ROLE ${ownerRole} IN SCHEMA cscfeed GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${runtimeRole}`);
 }
 
 async function runNpm(args) {

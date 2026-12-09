@@ -52,7 +52,7 @@ async function start() {
     if (!isDatabaseStartupError(error) && error instanceof Error && error.stack) console.error(error.stack);
   }
 
-  const app = createApp({ db, ready: () => ready, startupError: () => startupError, maxUploadBytes });
+  const app = createApp({ db, client, ready: () => ready, startupError: () => startupError, maxUploadBytes });
   const host = "0.0.0.0";
   const server = app.listen(port, host, () => {
     console.info(`CSC Feed API listening on http://${host}:${port}`);
