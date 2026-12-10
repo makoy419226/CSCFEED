@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import rateLimit from "express-rate-limit";
 import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { accounts, authCredentials, authSessions, manpowerTransfers, projects, reports } from "../../src/db/schema.js";
+import { accountProjectAssignments, accounts, authCredentials, authSessions, manpowerTransfers, projects, reports } from "../../src/db/schema.js";
 import { asyncRoute, HttpError } from "../errors.js";
 import { requireAdmin, requireIdentity, requireSuperUser, superUserRole } from "../identity.js";
 import {
@@ -12,6 +12,7 @@ import {
   manpowerPasswordSchema,
   manpowerProjectManagerAccessSchema,
   manpowerSchema,
+  projectAssignmentsSchema,
   projectManagerAssignmentSchema,
   projectManagerAssignmentsSchema,
   projectMembershipSchema,
@@ -43,6 +44,10 @@ function toPerson(account) {
     passwordViewable: Boolean(account.passwordViewable),
     projectId: account.projectId ? String(account.projectId) : null,
     projectName: account.projectName || null,
+    employeeProjects: (account.employeeProjects || []).map((project) => ({
+      id: String(project.id),
+      name: project.name,
+    })),
     projectManagerProjects: (account.projectManagerProjects || []).map((project) => ({
       id: String(project.id),
       name: project.name,
@@ -83,16 +88,34 @@ export function createManpowerRouter({ db }) {
         .where(inArray(managerProjects.managerId, people.map(({ id }) => id)))
         .orderBy(managerProjects.name)
       : [];
+    const employeeAssignments = people.length
+      ? await db.select({
+        accountId: accountProjectAssignments.accountId,
+        id: projects.id,
+        name: projects.name,
+      })
+        .from(accountProjectAssignments)
+        .innerJoin(projects, eq(projects.id, accountProjectAssignments.projectId))
+        .where(inArray(accountProjectAssignments.accountId, people.map(({ id }) => id)))
+        .orderBy(projects.name)
+      : [];
     const assignmentsByAccount = new Map();
     for (const assignment of managerAssignments) {
       const assignments = assignmentsByAccount.get(assignment.accountId) || [];
       assignments.push({ id: assignment.id, name: assignment.name });
       assignmentsByAccount.set(assignment.accountId, assignments);
     }
+    const employeeAssignmentsByAccount = new Map();
+    for (const assignment of employeeAssignments) {
+      const assignments = employeeAssignmentsByAccount.get(assignment.accountId) || [];
+      assignments.push({ id: assignment.id, name: assignment.name });
+      employeeAssignmentsByAccount.set(assignment.accountId, assignments);
+    }
     return res.json({
       success: true,
       data: people.map((person) => toPerson({
         ...person,
+        employeeProjects: employeeAssignmentsByAccount.get(person.id) || [],
         projectManagerProjects: assignmentsByAccount.get(person.id) || [],
       })),
     });
@@ -245,6 +268,14 @@ export function createManpowerRouter({ db }) {
         });
         target.transferLog = transfer;
       }
+      await tx.delete(accountProjectAssignments)
+        .where(eq(accountProjectAssignments.accountId, target.id));
+      if (nextProjectId !== null) {
+        await tx.insert(accountProjectAssignments).values({
+          accountId: target.id,
+          projectId: nextProjectId,
+        });
+      }
 
       const projectManagerProjects = target.accountRole === "project_manager"
         ? await tx.select({ id: projects.id, name: projects.name })
@@ -258,6 +289,7 @@ export function createManpowerRouter({ db }) {
           ...target,
           projectId: nextProjectId,
           projectName: destination?.name || null,
+          employeeProjects: destination ? [{ id: destination.id, name: destination.name }] : [],
           projectManagerProjects,
         }),
         transferLog: target.transferLog || null,
@@ -265,6 +297,80 @@ export function createManpowerRouter({ db }) {
     });
 
     return res.json({ success: true, data: result });
+  }));
+
+  router.put("/:punchId/project-assignments", requireAdmin, validate(punchIdParamsSchema, "params"), validate(projectAssignmentsSchema), asyncRoute(async (req, res) => {
+    const projectIds = req.validated.body.projectIds;
+    const result = await db.transaction(async (tx) => {
+      const [target] = await tx.select({
+        id: accounts.id,
+        punchId: accounts.punchId,
+        fullName: accounts.fullName,
+        designation: accounts.designation,
+        accountRole: accounts.accountRole,
+        adminBaseRole: accounts.adminBaseRole,
+        active: accounts.active,
+      })
+        .from(accounts)
+        .where(eq(accounts.punchId, req.validated.params.punchId))
+        .for("update");
+
+      if (!target || target.punchId === "0000" || target.accountRole === superUserRole) {
+        throw new HttpError(404, "Employee account not found.");
+      }
+      if (!(target.accountRole === "employee"
+        || (target.accountRole === "admin" && target.adminBaseRole !== "project_manager"))) {
+        throw new HttpError(409, "Only employee accounts can receive these project assignments.");
+      }
+      if (!target.active) throw new HttpError(409, "Activate this account before assigning projects.");
+
+      const existingAssignments = await tx.select({
+        id: accountProjectAssignments.projectId,
+      })
+        .from(accountProjectAssignments)
+        .where(eq(accountProjectAssignments.accountId, target.id));
+      const existingProjectIds = new Set(existingAssignments.map(({ id }) => Number(id)));
+      const selectedProjects = projectIds.length
+        ? await tx.select({ id: projects.id, name: projects.name, active: projects.active })
+          .from(projects)
+          .where(inArray(projects.id, projectIds))
+          .orderBy(projects.name)
+          .for("update")
+        : [];
+      const projectsById = new Map(selectedProjects.map((project) => [Number(project.id), project]));
+
+      for (const projectId of projectIds) {
+        const project = projectsById.get(projectId);
+        if (!project || (!project.active && !existingProjectIds.has(projectId))) {
+          throw new HttpError(404, "Active project not found.");
+        }
+      }
+
+      await tx.delete(accountProjectAssignments)
+        .where(eq(accountProjectAssignments.accountId, target.id));
+      if (projectIds.length) {
+        await tx.insert(accountProjectAssignments).values(projectIds.map((projectId) => ({
+          accountId: target.id,
+          projectId,
+        })));
+      }
+      const assignedProjects = projectIds
+        .map((projectId) => projectsById.get(projectId))
+        .sort((left, right) => left.name.localeCompare(right.name));
+      const primaryProjectId = assignedProjects[0]?.id ?? null;
+      await tx.update(accounts)
+        .set({ projectId: primaryProjectId })
+        .where(eq(accounts.id, target.id));
+
+      return {
+        ...target,
+        projectId: primaryProjectId,
+        projectName: assignedProjects[0]?.name || null,
+        employeeProjects: assignedProjects,
+      };
+    });
+
+    return res.json({ success: true, data: toPerson(result) });
   }));
 
   router.patch("/:punchId/project-manager", requireAdmin, validate(punchIdParamsSchema, "params"), validate(projectManagerAssignmentSchema), asyncRoute(async (req, res) => {

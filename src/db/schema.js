@@ -4,6 +4,7 @@ import {
   date,
   index,
   pgSchema,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -43,6 +44,19 @@ export const projects = cscfeed.table("projects", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("projects_name_ci_unique").on(sql`lower(${table.name})`),
+]);
+
+export const accountProjectAssignments = cscfeed.table("account_project_assignments", {
+  accountId: bigint("account_id", { mode: "number" })
+    .notNull()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  projectId: bigint("project_id", { mode: "number" })
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.accountId, table.projectId] }),
+  index("account_project_assignments_project_id_idx").on(table.projectId),
 ]);
 
 export const reports = cscfeed.table("reports", {

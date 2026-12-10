@@ -517,6 +517,7 @@ async function main() {
       "008_recoverable_password_view.sql",
       "009_report_comments.sql",
       "010_reporter_designations.sql",
+      "011_employee_project_assignments.sql",
     ].map((fileName) => readFile(path.join(root, "database", "migrations", fileName), "utf8")));
     await migrationClient.query("BEGIN");
     try {

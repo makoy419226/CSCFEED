@@ -78,6 +78,8 @@ export default function Login({ onLogin, serviceMessage = "" }) {
         name: account.name || account.username,
         role,
         punchId: account.punchId || account.username || employeeId,
+        projectId: account.projectId || null,
+        projectIds: account.projectIds || [],
         projectManagerProjectIds: account.projectManagerProjectIds || [],
       });
     } catch (requestError) {

@@ -88,6 +88,7 @@ export const projectManagerAssignmentsSchema = z.object({
     "Project IDs must be unique.",
   ),
 }).strict();
+export const projectAssignmentsSchema = projectManagerAssignmentsSchema;
 
 export const reportQuerySchema = z.object({
   projectId: positiveId.optional(),

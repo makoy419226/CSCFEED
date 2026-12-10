@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import express from "express";
 import test from "node:test";
-import { accounts, projects } from "../../src/db/schema.js";
+import { accountProjectAssignments, accounts, manpowerTransfers, projects } from "../../src/db/schema.js";
 import { handleError } from "../errors.js";
 import { encryptPassword } from "../password-vault.js";
 import { createManpowerRouter } from "./manpower.js";
@@ -129,7 +129,7 @@ function createProjectTransferDb({ target, destination = null, currentManager = 
   const tx = {
     select() {
       let table;
-      return {
+      const query = {
         from(value) { table = value; return this; },
         where() { return this; },
         async for() {
@@ -137,6 +137,37 @@ function createProjectTransferDb({ target, destination = null, currentManager = 
           return destination ? [destination] : [];
         },
         async limit() { return currentManager ? [currentManager] : []; },
+        then(resolve, reject) {
+          const rows = table === projects && target?.projectId
+            ? [{ name: "Project A" }]
+            : [];
+          return Promise.resolve(rows).then(resolve, reject);
+        },
+      };
+      return query;
+    },
+    delete() {
+      return { async where() {} };
+    },
+    insert(table) {
+      return {
+        values() {
+          return {
+            async returning() {
+              return table === manpowerTransfers
+                ? [{
+                  id: 1,
+                  employeePunchId: target.punchId,
+                  employeeName: target.fullName,
+                  fromProjectName: "Project A",
+                  toProjectName: destination?.name || null,
+                  transferredByName: identity.name,
+                  transferredAt: new Date("2026-11-25T10:00:00Z"),
+                }]
+                : [];
+            },
+          };
+        },
       };
     },
     update(table) {
@@ -165,6 +196,69 @@ function createProjectTransferDb({ target, destination = null, currentManager = 
     },
     async transaction(callback) { return callback(tx); },
   };
+}
+
+function createEmployeeProjectAssignmentsDb({ target, projectRows, existingAssignments = [] }) {
+  const writes = [];
+  const identity = {
+    id: 1,
+    name: "Super User",
+    role: "super_admin",
+    punchId: "0000",
+    username: "admin",
+  };
+  const tx = {
+    select() {
+      let table;
+      const query = {
+        from(value) { table = value; return this; },
+        where() { return this; },
+        orderBy() { return this; },
+        async for() {
+          if (table === accounts) return [target];
+          return projectRows;
+        },
+        then(resolve, reject) {
+          return Promise.resolve(table === accountProjectAssignments ? existingAssignments : [])
+            .then(resolve, reject);
+        },
+      };
+      return query;
+    },
+    delete(table) {
+      return {
+        async where() { writes.push({ operation: "delete", table }); },
+      };
+    },
+    insert(table) {
+      return {
+        async values(values) { writes.push({ operation: "insert", table, values }); },
+      };
+    },
+    update(table) {
+      return {
+        set(values) {
+          return {
+            async where() { writes.push({ operation: "update", table, values }); },
+          };
+        },
+      };
+    },
+  };
+  const db = {
+    writes,
+    select() {
+      return {
+        from() { return this; },
+        innerJoin() { return this; },
+        leftJoin() { return this; },
+        where() { return this; },
+        async limit() { return [identity]; },
+      };
+    },
+    async transaction(callback) { return callback(tx); },
+  };
+  return db;
 }
 
 function createProjectManagerAssignmentsDb({ target, projects: projectRows, role = "super_admin" }) {
@@ -741,6 +835,43 @@ test("the Super User can remove an employee's project assignment", async () => {
   });
 
   assert.deepEqual(db.updates, [{ table: accounts, values: { projectId: null } }]);
+});
+
+test("the Super User can assign an employee to multiple projects", async () => {
+  const target = { ...employeeAccount };
+  const db = createEmployeeProjectAssignmentsDb({
+    target,
+    projectRows: [
+      { id: 5, name: "Project B", active: true },
+      { id: 6, name: "Project A", active: true },
+    ],
+  });
+
+  await withManpowerApp(db, async (request) => {
+    const response = await request("/2468/project-assignments", { projectIds: [5, 6] }, "PUT");
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(body.data.employeeProjects, [
+      { id: "6", name: "Project A" },
+      { id: "5", name: "Project B" },
+    ]);
+    assert.equal(body.data.projectId, "6");
+    assert.equal(body.data.projectName, "Project A");
+  });
+
+  assert.deepEqual(db.writes, [
+    { operation: "delete", table: accountProjectAssignments },
+    {
+      operation: "insert",
+      table: accountProjectAssignments,
+      values: [
+        { accountId: target.id, projectId: 5 },
+        { accountId: target.id, projectId: 6 },
+      ],
+    },
+    { operation: "update", table: accounts, values: { projectId: 6 } },
+  ]);
 });
 
 test("appointed admins cannot transfer employees between projects", async () => {

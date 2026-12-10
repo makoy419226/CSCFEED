@@ -28,7 +28,7 @@ export function createProjectsRouter({ db, ready }) {
     const filters = [eq(projects.active, true)];
     if (!hasAdminAccess(req.identity.role)) {
       const visibleProjectIds = [...new Set([
-        req.identity.projectId,
+        ...(req.identity.projectIds || [req.identity.projectId]),
         ...(req.identity.projectManagerProjectIds || []),
       ].filter(Boolean).map(Number))];
       filters.push(inArray(projects.id, visibleProjectIds));

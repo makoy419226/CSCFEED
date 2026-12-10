@@ -4,7 +4,7 @@ import rateLimit from "express-rate-limit";
 import { and, eq, lt, ne } from "drizzle-orm";
 import { accounts, authCredentials, authSessions } from "../../src/db/schema.js";
 import { asyncRoute, HttpError } from "../errors.js";
-import { listProjectManagerProjectIds, readSessionToken, requireIdentity, requireSuperUser, resolveIdentity, superUserRole } from "../identity.js";
+import { listAccountProjectIds, listProjectManagerProjectIds, readSessionToken, requireIdentity, requireSuperUser, resolveIdentity, superUserRole } from "../identity.js";
 import {
   clearSessionCookie,
   createSessionToken,
@@ -112,6 +112,8 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
     const projectManagerProjectIds = account.role === "project_manager"
       ? await listProjectManagerProjectIds(db, account.id)
       : [];
+    const assignedProjectIds = await listAccountProjectIds(db, account.id, account.projectId);
+    const projectIds = [...new Set([...assignedProjectIds, ...projectManagerProjectIds])];
 
     const token = createSessionToken();
     const expiresAt = getSessionExpiry();
@@ -133,6 +135,7 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
         username: account.username || account.punchId,
         punchId: account.punchId,
         projectId: account.projectId ? String(account.projectId) : null,
+        projectIds,
         projectManagerProjectIds,
       },
     });

@@ -320,6 +320,7 @@ function getTableRowsInRestoreOrder(metadata) {
   const priority = new Map([
     ["accounts", 0],
     ["projects", 1],
+    ["account_project_assignments", 2],
     ["auth_credentials", 2],
     ["reports", 3],
     ["report_files", 4],
@@ -333,6 +334,7 @@ function getTableRowsInRestoreOrder(metadata) {
 export async function replaceDatabaseData(client, metadata, payload) {
   const supportedTables = new Set([
     "accounts",
+    "account_project_assignments",
     "auth_credentials",
     "auth_sessions",
     "manpower_transfers",
@@ -350,6 +352,7 @@ export async function replaceDatabaseData(client, metadata, payload) {
   const deleteOrder = [
     "report_files",
     "reports",
+    "account_project_assignments",
     "manpower_transfers",
     sessionTable,
     "auth_credentials",

@@ -406,6 +406,8 @@ function App() {
             name: result.user.name || result.user.username,
             role: result.user.role.toLowerCase(),
             punchId: result.user.punchId || result.user.username || "",
+            projectId: result.user.projectId || null,
+            projectIds: result.user.projectIds || [],
             projectManagerProjectIds: result.user.projectManagerProjectIds || [],
           });
         }
@@ -504,7 +506,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     punchId: "",
     name: "",
     designation: "",
-    projectId: "",
+    projectAssignmentIds: [],
     adminAccess: false,
     projectManagerProjectIds: [],
   });
@@ -542,7 +544,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const userInitials = currentUser.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
   const isAdministrator = user.role === "admin" || user.role === "super_admin";
   const isSuperUser = user.role === "super_admin";
-  const isProjectMember = Boolean(user.projectId);
+  const isProjectMember = Boolean(user.projectIds?.length || user.projectId);
   const isProjectManager = !isAdministrator && user.role === "project_manager" && Boolean(user.projectManagerProjectIds?.length);
   const canManageOwnPassword = ["employee", "project_manager"].includes(user.role);
   const canManageProjectReports = isAdministrator || isProjectManager;
@@ -550,7 +552,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const canUploadReports = user.role !== "admin";
   const projectColors = ["blue", "orange", "green", "purple"];
   const projectOptions = [
-    { id: "all", name: isProjectManager ? "All assigned projects" : "All projects" },
+    { id: "all", name: isProjectManager || (!isAdministrator && isProjectMember) ? "All assigned projects" : "All projects" },
     ...projects,
   ];
   const selectProjectFilter = (selectedProjectId) => {
@@ -1068,11 +1070,12 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         punchId: person.punchId,
         name: person.name,
         designation: person.designation,
-        projectId: person.projectId || "",
+        projectAssignmentIds: (person.employeeProjects || (person.projectId ? [{ id: person.projectId }] : []))
+          .map((project) => String(project.id)),
         adminAccess: person.adminAccess,
         projectManagerProjectIds: (person.projectManagerProjects || []).map((project) => String(project.id)),
       }
-      : { punchId: "", name: "", designation: "", projectId: "", adminAccess: false, projectManagerProjectIds: [] });
+      : { punchId: "", name: "", designation: "", projectAssignmentIds: [], adminAccess: false, projectManagerProjectIds: [] });
     setManpowerFormError("");
     setIsManpowerFormOpen(true);
     if (person) void loadManpowerFormPassword(person);
@@ -1138,13 +1141,12 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             editingManpower.projectManagerProjects || [],
             updatedAccount.projectManagerProjects || [],
           );
-        } else if (isAdministrator && !editingManpower.isProjectManager
-          && String(editingManpower.projectId || "") !== manpowerForm.projectId) {
-          const assignment = await apiRequest(`/api/manpower/${encodeURIComponent(updatedAccount.punchId)}/project`, {
-            method: "PATCH",
-            body: { projectId: manpowerForm.projectId ? Number(manpowerForm.projectId) : null },
+        } else if (isAdministrator && !editingManpower.isProjectManager) {
+          const assignment = await apiRequest(`/api/manpower/${encodeURIComponent(updatedAccount.punchId)}/project-assignments`, {
+            method: "PUT",
+            body: { projectIds: manpowerForm.projectAssignmentIds.map(Number) },
           });
-          updatedAccount = { ...updatedAccount, ...assignment.data };
+          updatedAccount = assignment.data;
         }
         setEditingManpower(updatedAccount);
         setManpower((items) => items.map((person) => person.punchId === updatedAccount.punchId ? updatedAccount : person));
@@ -1152,11 +1154,11 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       } else {
         accountCreated = true;
         setManpower((items) => [...items, result.data].sort((a, b) => a.name.localeCompare(b.name)));
-        if (isAdministrator && manpowerForm.projectId) {
+        if (isAdministrator && manpowerForm.projectAssignmentIds.length) {
           setEditingManpower(result.data);
-          const assignment = await apiRequest(`/api/manpower/${encodeURIComponent(result.data.punchId)}/project`, {
-            method: "PATCH",
-            body: { projectId: Number(manpowerForm.projectId) },
+          const assignment = await apiRequest(`/api/manpower/${encodeURIComponent(result.data.punchId)}/project-assignments`, {
+            method: "PUT",
+            body: { projectIds: manpowerForm.projectAssignmentIds.map(Number) },
           });
           const updatedAccount = { ...result.data, ...assignment.data };
           setManpower((items) => items.map((person) => person.punchId === updatedAccount.punchId ? updatedAccount : person));
@@ -1282,7 +1284,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         : isAdministrator
           ? "Report uploaded and shared with the project."
           : isProjectMember
-            ? "Report uploaded and shared with your project."
+            ? "Report uploaded and shared with your assigned projects."
             : "Report uploaded and added to your report log.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Unable to upload the report.");
@@ -1537,7 +1539,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         body: { projectId },
       });
       setManpower((items) => items.map((person) => person.punchId === result.data.punchId
-        ? { ...person, projectId: result.data.projectId, projectName: result.data.projectName }
+        ? { ...person, ...result.data }
         : person));
       if (result.data.transferLog) setManpowerTransferLog((items) => [result.data.transferLog, ...items].slice(0, 100));
       setNotice(`${result.data.name} ${result.data.projectName ? `transferred to ${result.data.projectName}` : "removed from project assignment"}.`);
@@ -1601,7 +1603,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         setManpower((items) => items.map((person) => {
           const updated = transferredByPunchId.get(person.punchId);
           return updated
-            ? { ...person, projectId: updated.projectId, projectName: updated.projectName }
+            ? { ...person, ...updated }
             : person;
         }));
       }
@@ -1761,7 +1763,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                   navigate("Reports");
                 }}
               >
-                <option value="all">{isProjectManager ? "All assigned projects" : "All projects"}</option>
+                <option value="all">{isProjectManager || (!isAdministrator && isProjectMember) ? "All assigned projects" : "All projects"}</option>
                 {projectsWithReports.length === 0 && <option value="" disabled>No projects available</option>}
                 {projectsWithReports.map((project) => (
                   <option key={project.id} value={project.id}>{project.shortName}</option>
@@ -1895,7 +1897,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                     : !isAdministrator ? isProjectMember ? "Project report log" : "My report log" : activePage === "Overview" ? `Good morning, ${greetingName}` : "Reports"}</h1>}
                   <p>{isProjectManager
                     ? "Manage reports in your assigned projects."
-                    : !isAdministrator ? isProjectMember ? "Review reports shared with your project and your own submissions." : "Review your submitted reports, organized by report date." : activePage === "Overview" ? "A clear view of updates across all your projects." : "Browse, filter, and download reports shared by your team."}</p>
+                    : !isAdministrator ? isProjectMember ? "Review reports shared with your assigned projects and your own submissions." : "Review your submitted reports, organized by report date." : activePage === "Overview" ? "A clear view of updates across all your projects." : "Browse, filter, and download reports shared by your team."}</p>
                 </div>
                 {canUploadReports && <button className="button button-primary" onClick={openUpload}><Upload size={17} /> Upload report</button>}
               </section>
@@ -1936,7 +1938,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                 <div className="section-heading">
                   <div>
                     <h2>{!canManageProjectReports ? "Dated report log" : projectFilter === "all" ? "Recent reports" : projects.find((project) => project.id === projectFilter)?.name}</h2>
-                    <p>{filteredReports.length} reports {!canManageProjectReports ? isProjectMember ? "shared with your project" : "in your history" : projectFilter !== "all" ? "in this project" : "across your projects"}</p>
+                    <p>{filteredReports.length} reports {!canManageProjectReports ? isProjectMember ? "shared with your assigned projects" : "in your history" : projectFilter !== "all" ? "in this project" : "across your projects"}</p>
                   </div>
                   {canManageProjectReports && projectFilter !== "all" && projects.find((project) => project.id === projectFilter) && <button className="button button-secondary" type="button" disabled={hasInvalidDateRange} title={dateFromFilter || dateToFilter ? `Exports reports from ${dateFromFilter || "any date"} to ${dateToFilter || "any date"}` : "Exports all dates"} onClick={() => exportProjectReports(projects.find((project) => project.id === projectFilter))}><ArrowDownToLine size={15} /> Export project ZIP</button>}
                   {activePage === "Overview" && isAdministrator && <button className="text-button" onClick={() => navigate("Reports")}>View all reports <ArrowUpRight size={15} /></button>}
@@ -1985,7 +1987,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                     onArchive={archiveReport}
                     onToggleSelection={(selected) => toggleReportSelection(report.id, selected)}
                   />)}
-                  {filteredReports.length === 0 && <div className="mobile-report-empty"><FileText size={22} /><strong>{canManageProjectReports || isProjectMember ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : isProjectMember ? "Reports submitted to your project will appear here." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</div>}
+                  {filteredReports.length === 0 && <div className="mobile-report-empty"><FileText size={22} /><strong>{canManageProjectReports || isProjectMember ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : isProjectMember ? "Reports submitted to your assigned projects will appear here." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</div>}
                 </div>
 
                 <div className="table-wrap desktop-report-table">
@@ -2028,7 +2030,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                           </div></td>
                         </tr>;
                       })}
-                      {filteredReports.length === 0 && <tr><td className="empty-state" colSpan={(canManageProjectReports ? 8 : 7) + (isSuperUser ? 1 : 0)}><span className="empty-icon"><File size={20} /></span><strong>{canManageProjectReports || isProjectMember ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : isProjectMember ? "Reports submitted to your project will appear here." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</td></tr>}
+                      {filteredReports.length === 0 && <tr><td className="empty-state" colSpan={(canManageProjectReports ? 8 : 7) + (isSuperUser ? 1 : 0)}><span className="empty-icon"><File size={20} /></span><strong>{canManageProjectReports || isProjectMember ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : isProjectMember ? "Reports submitted to your assigned projects will appear here." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -2301,19 +2303,36 @@ function Workspace({ user, onLogout, onUserUpdated }) {
               <input type="checkbox" checked={manpowerForm.adminAccess} onChange={(event) => setManpowerForm({ ...manpowerForm, adminAccess: event.target.checked })} />
               <span>Grant full Admin access</span>
             </label>}
-            {!editingManpower && isAdministrator && <label className="form-label">Assigned project <span className="optional">(optional)</span>
-              <select value={manpowerForm.projectId} onChange={(event) => { setManpowerForm({ ...manpowerForm, projectId: event.target.value }); setManpowerFormError(""); }}>
-                <option value="">Unassigned</option>
-                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </select>
-            </label>}
-            {editingManpower && isAdministrator && !editingManpower.isProjectManager && <label className="form-label">Assigned project
-              <select value={manpowerForm.projectId} onChange={(event) => { setManpowerForm({ ...manpowerForm, projectId: event.target.value }); setManpowerFormError(""); }}>
-                <option value="">Unassigned</option>
-                {manpowerForm.projectId && !projects.some((project) => project.id === manpowerForm.projectId) && <option value={manpowerForm.projectId}>{editingManpower.projectName || "Current project"} (inactive)</option>}
-                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </select>
-            </label>}
+            {isAdministrator && (!editingManpower || !editingManpower.isProjectManager) && <fieldset className="manager-project-selection" disabled={Boolean(editingManpower && !editingManpower.active)}>
+              <legend>Assigned projects</legend>
+              <p>Choose every active project this employee can access.</p>
+              {projects.length || editingManpower?.employeeProjects?.length ? <div className="manager-project-options">
+                {[...projects.map((project) => ({ ...project, active: true })), ...(editingManpower?.employeeProjects || [])
+                  .filter((assigned) => !projects.some((project) => project.id === assigned.id))
+                  .map((assigned) => ({ ...assigned, active: false }))].map((project) => {
+                    const selected = manpowerForm.projectAssignmentIds.includes(project.id);
+                    return <label className={`manager-project-option ${!project.active ? "manager-project-option-disabled" : ""}`} key={project.id}>
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        disabled={!project.active && !selected}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setManpowerFormError("");
+                          setManpowerForm((current) => {
+                            const selectedIds = new Set(current.projectAssignmentIds);
+                            if (checked) selectedIds.add(project.id);
+                            else selectedIds.delete(project.id);
+                            return { ...current, projectAssignmentIds: [...selectedIds] };
+                          });
+                        }}
+                      />
+                      <span>{project.name}{!project.active ? " (inactive)" : ""}</span>
+                    </label>;
+                  })}
+              </div> : <span className="field-hint">There are no active projects.</span>}
+              {editingManpower && !editingManpower.active && <span className="field-hint">Reactivate this account before assigning projects.</span>}
+            </fieldset>}
             {editingManpower && isAdministrator && editingManpower.isProjectManager && <fieldset className="manager-project-selection" disabled={!editingManpower.active}>
               <legend>Projects managed</legend>
               <p>Choose one or more active projects. Each project can have one Project Manager.</p>
@@ -2503,6 +2522,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             <label className="form-label">Designation<input readOnly value={passwordDetails.person.designation} /></label>
             <label className="form-label">Role<input readOnly value={passwordDetails.person.adminAccess ? "Admin" : passwordDetails.person.isProjectManager ? "Project Manager" : "Employee"} /></label>
             <label className="form-label">Assigned project<input readOnly value={passwordDetails.person.projectName || "Unassigned"} /></label>
+            {passwordDetails.person.employeeProjects?.length > 0 && <label className="form-label">Assigned projects<input readOnly value={passwordDetails.person.employeeProjects.map((project) => project.name).join(", ")} /></label>}
             {passwordDetails.person.projectManagerProjects?.length > 0 && <label className="form-label">Projects managed<input readOnly value={passwordDetails.person.projectManagerProjects.map((project) => project.name).join(", ")} /></label>}
             <label className="form-label">Password
               {passwordDetails.loading
@@ -2973,7 +2993,7 @@ function ManpowerPage({
     </div>
     <aside className="admin-rights-note" aria-label="Administrator permissions">
       <ShieldCheck size={17} />
-      <span><strong>Admins can view and download all reports, view manpower passwords, create projects, transfer employee assignments, and appoint or assign Project Managers.</strong> They cannot change or remove passwords, edit or delete accounts, edit or delete existing projects, or edit, archive, or delete reports. The Super User alone can set or clear passwords, grant or revoke Admin access, change account details, and open Settings; Admins cannot alter the Super User account. Unassigned employees can view all active projects and submit reports to any of them. Assigned employees can view and submit reports only to their assigned project; their existing reports stay in their personal report history after a transfer. Project transfers are recorded below. Appointed admins sign in with Punch ID only when no password is set.</span>
+      <span><strong>Admins can view and download all reports, view manpower passwords, create projects, transfer employee assignments, and appoint or assign Project Managers.</strong> They cannot change or remove passwords, edit or delete accounts, edit or delete existing projects, or edit, archive, or delete reports. The Super User alone can set or clear passwords, grant or revoke Admin access, change account details, and open Settings; Admins cannot alter the Super User account. Unassigned employees can view all active projects and submit reports to any of them. Assigned employees can view assigned projects, submit reports, and comment on reports shared with those projects; their existing reports stay in their personal report history after a transfer. Project transfers are recorded below. Appointed admins sign in with Punch ID only when no password is set.</span>
     </aside>
     <section className="report-section" aria-labelledby="manpower-list-heading">
       <div className="section-heading">
@@ -3008,7 +3028,7 @@ function ManpowerPage({
       </div>}
       <div className="table-wrap">
         <table className="manpower-table">
-          <thead><tr>{canSelectAccounts && <th><span className="sr-only">Select account</span></th>}<th>PUNCH ID</th><th>EMPLOYEE NAME</th><th>DESIGNATION</th><th>ROLE</th><th>PROJECT</th><th>PROJECT MANAGER</th>{canManagePasswords && <th>PASSWORD</th>}<th>ACCOUNT</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr>{canSelectAccounts && <th><span className="sr-only">Select account</span></th>}<th>PUNCH ID</th><th>EMPLOYEE NAME</th><th>DESIGNATION</th><th>ROLE</th><th>ASSIGNED PROJECTS</th><th>PROJECT MANAGER</th>{canManagePasswords && <th>PASSWORD</th>}<th>ACCOUNT</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {people.map((person) => <tr
               key={person.punchId}
@@ -3048,9 +3068,13 @@ function ManpowerPage({
                   ? <span className="project-manager-badge" title="Appointed Project Manager">Project Manager</span>
                   : <span>Employee</span>}</td>
               <td>
-                {person.projectName
-                  ? <span className="project-manager-badge">{person.projectName}</span>
-                  : <span className="project-manager-none">Unassigned</span>}
+                    {person.employeeProjects?.length
+                      ? <div className="manpower-assigned-projects" aria-label={`Projects assigned to ${person.name}`}>
+                        {person.employeeProjects.map((project) => <span className="project-manager-badge" key={project.id}>{project.name}</span>)}
+                      </div>
+                      : person.projectName
+                        ? <span className="project-manager-badge">{person.projectName}</span>
+                        : <span className="project-manager-none">Unassigned</span>}
               </td>
               <td>
                 <div className="project-manager-assignment-cell">

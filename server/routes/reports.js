@@ -345,7 +345,7 @@ async function listReports(db, identity, query, maxUploadBytes, ownerId = null) 
 function reportOwnerFilters(identity) {
   if (hasAdminAccess(identity.role)) return [];
   const projectIds = [...new Set([
-    identity.projectId,
+    ...(identity.projectIds || [identity.projectId]),
     ...(identity.projectManagerProjectIds || []),
   ].filter(Boolean).map(Number))];
   const visibleProjectReports = projectIds.length
@@ -747,9 +747,11 @@ export function createReportsRouter({ db, maxUploadBytes }) {
           && !req.identity.projectManagerProjectIds.includes(String(project.id))) {
           throw new HttpError(403, "You can only upload reports to your assigned projects.");
         }
-        if (req.identity.role === "employee" && req.identity.projectId
-          && req.identity.projectId !== String(project.id)) {
-          throw new HttpError(403, "You can only upload reports to your assigned project.");
+        if (req.identity.role === "employee") {
+          const assignedProjectIds = req.identity.projectIds || [req.identity.projectId].filter(Boolean);
+          if (assignedProjectIds.length && !assignedProjectIds.includes(String(project.id))) {
+            throw new HttpError(403, "You can only upload reports to your assigned projects.");
+          }
         }
 
         const firstFile = files[0];

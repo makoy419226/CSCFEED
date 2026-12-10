@@ -17,7 +17,7 @@ function createDb(account) {
         leftJoin() { return this; },
         where() { return this; },
         async limit() { return [account]; },
-        async orderBy() { return account.projectManagerProjects || []; },
+        async orderBy() { return account.employeeProjects || account.projectManagerProjects || []; },
       };
     },
     delete() {
@@ -109,6 +109,26 @@ test("appointed Project Managers sign in and receive all assigned project ids", 
   assert.equal(body.user.designation, "Site Engineer");
   assert.equal(body.user.projectId, "5");
   assert.deepEqual(body.user.projectManagerProjectIds, ["5", "8"]);
+});
+
+test("employees sign in with every assigned project id", async () => {
+  const db = createDb({
+    id: 21,
+    fullName: "Multi-project Employee",
+    designation: "Site Engineer",
+    role: "employee",
+    punchId: "5678",
+    projectId: 5,
+    active: true,
+    employeeProjects: [{ id: 5 }, { id: 6 }],
+  });
+
+  const response = await withLoginApp(db, { employeeId: "5678" });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.user.projectId, "5");
+  assert.deepEqual(body.user.projectIds, ["5", "6"]);
 });
 
 test("the Super User can continue using username/password sign-in", async () => {

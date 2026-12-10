@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import express from "express";
 import test from "node:test";
+import { accountProjectAssignments } from "../../src/db/schema.js";
 import { handleError } from "../errors.js";
 import { createReportsRouter } from "./reports.js";
 
@@ -20,18 +21,20 @@ function readSqlParts(sql) {
   return parts;
 }
 
-function createDb(role, reportRows = [], accountRows = [], projectManagerProjectIds = []) {
+function createDb(role, reportRows = [], accountRows = [], projectManagerProjectIds = [], assignedProjectIds = null) {
   let selectCalls = 0;
   const whereConditions = [];
   const ids = Array.isArray(projectManagerProjectIds) ? projectManagerProjectIds : [projectManagerProjectIds];
-  const reportSelectCall = role === "project_manager" ? 3 : 2;
+  const memberIds = assignedProjectIds || (role === "employee" ? [3] : []);
+  const reportSelectCall = role === "project_manager" || role === "employee" ? 3 : 2;
   const db = {
     get selectCalls() { return selectCalls; },
     whereConditions,
     select() {
       const selectCall = ++selectCalls;
+      let table;
       return {
-        from() { return this; },
+        from(value) { table = value; return this; },
         innerJoin() { return this; },
         leftJoin() { return this; },
         where(condition) {
@@ -50,12 +53,14 @@ function createDb(role, reportRows = [], accountRows = [], projectManagerProject
               projectManagerProjectIds: ids.map(String),
             }];
           }
+          if (accountRows.length && selectCall === (role === "employee" ? 3 : 2)) return accountRows;
           return selectCall === 2 ? accountRows : [];
         },
         async orderBy() {
+          if (table === accountProjectAssignments) return memberIds.map((id) => ({ id }));
           if (role === "project_manager" && selectCall === 2) return ids.map((id) => ({ id }));
-          if (accountRows.length > 0 && selectCall === 3) return reportRows;
-          if (selectCall === reportSelectCall) return reportRows;
+          if (accountRows.length > 0 && selectCall === (role === "employee" ? 4 : 3)) return reportRows;
+          if (selectCall === reportSelectCall || (role === "admin" && selectCall === 3)) return reportRows;
           return [];
         },
       };
@@ -106,8 +111,8 @@ test("employees cannot list workspace reports and file lookups remain project-sc
       success: false,
       message: "Report file not found.",
     });
-    assert.equal(fileDb.selectCalls, 2);
-    const fileFilter = fileDb.whereConditions.find(({ selectCall }) => selectCall === 2);
+    assert.equal(fileDb.selectCalls, 3);
+    const fileFilter = fileDb.whereConditions.find(({ selectCall }) => selectCall === 3);
     const sqlParts = readSqlParts(fileFilter.condition);
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "uploaded_by"));
     assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 1));
@@ -141,12 +146,38 @@ test("project members can see project reports in the dated log", async () => {
     assert.equal(body.data[0].user, "Another User");
     assert.equal(body.data[0].designation, "Site Engineer");
     assert.equal(body.data[0].punchId, undefined);
-    const ownReportsFilter = db.whereConditions.find(({ selectCall }) => selectCall === 2);
+    const ownReportsFilter = db.whereConditions.find(({ selectCall }) => selectCall === 3);
     const sqlParts = readSqlParts(ownReportsFilter.condition);
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "uploaded_by"));
     assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 1));
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "project_id"));
     assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 3));
+  });
+});
+
+test("employees can see reports from every assigned project", async () => {
+  const db = createDb("employee", [{
+    id: 17,
+    projectId: 4,
+    projectName: "Project B",
+    title: "Second project update",
+    description: "",
+    uploaderName: "Another User",
+    reportDate: "2026-11-25",
+    fileName: "progress.pdf",
+    fileSizeBytes: 123,
+  }], [], [], [3, 4]);
+
+  await withReportsApp(db, async (get) => {
+    const response = await get("/mine");
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.data.length, 1);
+    const reportFilter = db.whereConditions.find(({ selectCall }) => selectCall === 3);
+    const sqlParts = readSqlParts(reportFilter.condition);
+    assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 3));
+    assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 4));
   });
 });
 
@@ -157,8 +188,9 @@ test("project members can post comments with full-name and designation attributi
   const db = {
     select() {
       const selectCall = ++selectCalls;
+      let table;
       return {
-        from() { return this; },
+        from(value) { table = value; return this; },
         innerJoin() { return this; },
         leftJoin() { return this; },
         where(condition) {
@@ -178,6 +210,9 @@ test("project members can post comments with full-name and designation attributi
               projectManagerProjectIds: [],
             }]
             : [{ id: 17 }];
+        },
+        async orderBy() {
+          return table === accountProjectAssignments ? [{ id: 3 }, { id: 4 }] : [];
         },
       };
     },
@@ -211,10 +246,11 @@ test("project members can post comments with full-name and designation attributi
     assert.equal(inserted.authorId, 1);
     assert.equal(inserted.authorName, "Test User");
     assert.equal(inserted.authorDesignation, "Site Engineer");
-    const reportScope = whereConditions.find(({ selectCall }) => selectCall === 2);
+    const reportScope = whereConditions.find(({ selectCall }) => selectCall === 3);
     const sqlParts = readSqlParts(reportScope.condition);
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "project_id"));
     assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 3));
+    assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 4));
   });
 });
 
@@ -283,7 +319,7 @@ test("employees without a Project Manager assignment cannot use the managed repo
 
     assert.equal(response.status, 403);
     assert.equal((await response.json()).message, "Project Manager access is required.");
-    assert.equal(db.selectCalls, 1);
+    assert.equal(db.selectCalls, 2);
   });
 });
 
@@ -347,6 +383,6 @@ test("employees cannot open the administrator employee-report log endpoint", asy
       success: false,
       message: "Administrator access is required.",
     });
-    assert.equal(db.selectCalls, 1);
+    assert.equal(db.selectCalls, 2);
   });
 });

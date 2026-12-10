@@ -1,5 +1,5 @@
 import { and, eq, gt } from "drizzle-orm";
-import { accounts, authCredentials, authSessions, projects } from "../src/db/schema.js";
+import { accountProjectAssignments, accounts, authCredentials, authSessions, projects } from "../src/db/schema.js";
 import { HttpError, asyncRoute } from "./errors.js";
 import { createTokenHash } from "./session-cookie.js";
 
@@ -31,6 +31,17 @@ export async function listProjectManagerProjectIds(db, accountId) {
     .where(eq(projects.managerId, accountId))
     .orderBy(projects.id);
   return rows.map(({ id }) => String(id));
+}
+
+export async function listAccountProjectIds(db, accountId, legacyProjectId = null) {
+  if (!legacyProjectId) return [];
+  const rows = await db.select({ id: accountProjectAssignments.projectId })
+    .from(accountProjectAssignments)
+    .where(eq(accountProjectAssignments.accountId, accountId))
+    .orderBy(accountProjectAssignments.projectId);
+  const ids = rows.map(({ id }) => String(id));
+  if (!ids.length) ids.push(String(legacyProjectId));
+  return ids;
 }
 
 export function readSessionToken(req) {
@@ -78,20 +89,24 @@ export async function resolveIdentity(db, token) {
     ))
     .limit(1);
 
-  return record
-    ? {
-      id: Number(record.id),
-      name: record.name,
-      designation: record.designation || "",
-      role: record.role,
-      username: record.username || record.punchId,
-      punchId: record.punchId,
-      projectId: record.projectId ? String(record.projectId) : null,
-      projectManagerProjectIds: record.role === "project_manager"
-        ? await listProjectManagerProjectIds(db, record.id)
-        : [],
-    }
-    : null;
+  if (!record) return null;
+  const projectManagerProjectIds = record.role === "project_manager"
+    ? await listProjectManagerProjectIds(db, record.id)
+    : [];
+  const assignedProjectIds = await listAccountProjectIds(db, record.id, record.projectId);
+  const projectIds = [...new Set([...assignedProjectIds, ...projectManagerProjectIds])];
+
+  return {
+    id: Number(record.id),
+    name: record.name,
+    designation: record.designation || "",
+    role: record.role,
+    username: record.username || record.punchId,
+    punchId: record.punchId,
+    projectId: record.projectId ? String(record.projectId) : null,
+    projectIds,
+    projectManagerProjectIds,
+  };
 }
 
 export function requireIdentity(db) {
