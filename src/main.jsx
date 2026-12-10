@@ -488,6 +488,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [selectedReport, setSelectedReport] = useState(null);
   const [reportComments, setReportComments] = useState([]);
+  const [reportCommentSearch, setReportCommentSearch] = useState("");
   const [isLoadingReportComments, setIsLoadingReportComments] = useState(false);
   const [reportCommentsError, setReportCommentsError] = useState("");
   const [reportCommentDraft, setReportCommentDraft] = useState("");
@@ -608,6 +609,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     if (!selectedReport) return undefined;
     let active = true;
     setReportComments([]);
+    setReportCommentSearch("");
     setReportCommentsError("");
     setReportCommentDraft("");
     setIsLoadingReportComments(true);
@@ -661,6 +663,13 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       && (!dateToFilter || report.date <= dateToFilter);
     return searchMatches && dateMatches;
   }), [reports, search, dateFromFilter, dateToFilter, hasInvalidDateRange]);
+  const filteredReportComments = useMemo(() => {
+    const query = reportCommentSearch.trim().toLowerCase();
+    if (!query) return reportComments;
+    return reportComments.filter((comment) =>
+      `${comment.body} ${comment.authorName} ${comment.authorDesignation}`.toLowerCase().includes(query),
+    );
+  }, [reportComments, reportCommentSearch]);
   const filteredReports = useMemo(() => matchingReports.filter((report) =>
     projectFilter === "all" || report.projectId === projectFilter,
   ), [matchingReports, projectFilter]);
@@ -2167,14 +2176,15 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           </dl>
           <ReportAttachments report={selectedReport} onDownload={downloadReport} />
           <section className="report-comments" aria-labelledby="report-comments-title">
-            <div className="report-comments-heading"><h3 id="report-comments-title">Project comments</h3><span>{reportComments.length}</span></div>
+            <div className="report-comments-heading"><h3 id="report-comments-title">Project comments</h3><span>{reportCommentSearch.trim() ? `${filteredReportComments.length} / ${reportComments.length}` : reportComments.length}</span></div>
+            <label className="search-field report-comment-search"><Search size={16} /><input aria-label="Filter comments by word or commenter" placeholder="Filter comments by word or commenter…" value={reportCommentSearch} onChange={(event) => setReportCommentSearch(event.target.value)} /></label>
             {isLoadingReportComments ? <p className="report-comments-status" role="status">Loading comments…</p>
-              : reportComments.length ? <ol className="report-comments-list">
-                {reportComments.map((comment) => <li key={comment.id}>
+              : reportComments.length ? filteredReportComments.length ? <ol className="report-comments-list">
+                {filteredReportComments.map((comment) => <li key={comment.id}>
                   <div className="report-comment-author"><strong>{comment.authorName}</strong><span>{comment.authorDesignation ? `${comment.authorDesignation} · ` : ""}{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(comment.createdAt))}</span></div>
                   <p>{comment.body}</p>
                 </li>)}
-              </ol> : !reportCommentsError && <p className="report-comments-status">No comments yet.</p>}
+              </ol> : <p className="report-comments-status">No comments match that filter.</p> : !reportCommentsError && <p className="report-comments-status">No comments yet.</p>}
             {reportCommentsError && <p className="field-error" role="alert">{reportCommentsError}</p>}
             <form className="report-comment-form" onSubmit={submitReportComment}>
               <label className="form-label" htmlFor="report-comment">Add a comment</label>
