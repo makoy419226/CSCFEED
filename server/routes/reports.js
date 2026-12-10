@@ -16,13 +16,12 @@ import {
   lte,
   or,
 } from "drizzle-orm";
-import { accounts, projects, reportFiles, reports } from "../../src/db/schema.js";
+import { accounts, projects, reportComments, reportFiles, reports } from "../../src/db/schema.js";
 import { asyncRoute, HttpError } from "../errors.js";
 import {
   canManageProjectReports,
   canEditProjectReports,
   hasAdminAccess,
-  hasProjectManagerAccess,
   requireAdmin,
   requireIdentity,
   requireProjectManager,
@@ -44,6 +43,7 @@ import {
   projectIdParamsSchema,
   punchIdParamsSchema,
   reportBulkDeleteSchema,
+  reportCommentSchema,
   reportEditSchema,
   reportFileParamsSchema,
   reportFormSchema,
@@ -75,6 +75,7 @@ function toReport(row, attachments = []) {
     title: row.title,
     description: row.description,
     user: row.uploaderName,
+    designation: row.uploaderDesignation,
     date: row.reportDate,
     fileName: files[0].fileName,
     fileSize: files[0].fileSize,
@@ -160,7 +161,7 @@ function createReportPdf(report, attachments) {
     document.y = tableY + headerHeight + rowHeight + 24;
     document.x = document.page.margins.left;
     document.fillColor("#536177").font("Helvetica").fontSize(10)
-      .text(`Uploaded by: ${report.uploaderName}`);
+      .text(`Uploaded by: ${report.uploaderName}${report.uploaderDesignation ? ` · ${report.uploaderDesignation}` : ""}`);
     document.moveDown(1);
     document.fillColor("#202b3d").fontSize(13).text("Evidence");
     document.moveDown(0.35);
@@ -282,11 +283,7 @@ async function listReports(db, identity, query, maxUploadBytes, ownerId = null) 
   const { projectId, fromDate, toDate, q } = query;
   const filters = [isNull(reports.archivedAt), eq(projects.active, true)];
   if (ownerId !== null) filters.push(eq(reports.uploadedBy, ownerId));
-  else if (!hasAdminAccess(identity.role)) {
-    filters.push(identity.projectManagerProjectIds?.length
-      ? inArray(reports.projectId, identity.projectManagerProjectIds.map(Number))
-      : eq(reports.uploadedBy, identity.id));
-  }
+  filters.push(...reportOwnerFilters(identity));
   if (projectId) filters.push(eq(reports.projectId, projectId));
   if (fromDate) filters.push(gte(reports.reportDate, fromDate));
   if (toDate) filters.push(lte(reports.reportDate, toDate));
@@ -297,7 +294,7 @@ async function listReports(db, identity, query, maxUploadBytes, ownerId = null) 
       ilike(reports.title, pattern),
       ilike(reports.description, pattern),
       ilike(reports.uploaderName, pattern),
-      ilike(reports.uploaderPunchId, pattern),
+      ilike(reports.uploaderDesignation, pattern),
       ilike(reports.fileName, pattern),
     ));
   }
@@ -309,6 +306,7 @@ async function listReports(db, identity, query, maxUploadBytes, ownerId = null) 
     title: reports.title,
     description: reports.description,
     uploaderName: reports.uploaderName,
+    uploaderDesignation: reports.uploaderDesignation,
     reportDate: reports.reportDate,
     fileName: reports.fileName,
     fileSizeBytes: reports.fileSizeBytes,
@@ -346,10 +344,16 @@ async function listReports(db, identity, query, maxUploadBytes, ownerId = null) 
 
 function reportOwnerFilters(identity) {
   if (hasAdminAccess(identity.role)) return [];
-  if (hasProjectManagerAccess(identity)) {
-    return [inArray(reports.projectId, identity.projectManagerProjectIds.map(Number))];
-  }
-  return [eq(reports.uploadedBy, identity.id)];
+  const projectIds = [...new Set([
+    identity.projectId,
+    ...(identity.projectManagerProjectIds || []),
+  ].filter(Boolean).map(Number))];
+  const visibleProjectReports = projectIds.length
+    ? inArray(reports.projectId, projectIds)
+    : null;
+  return [visibleProjectReports
+    ? or(visibleProjectReports, eq(reports.uploadedBy, identity.id))
+    : eq(reports.uploadedBy, identity.id)];
 }
 
 export function createReportsRouter({ db, maxUploadBytes }) {
@@ -414,7 +418,78 @@ export function createReportsRouter({ db, maxUploadBytes }) {
   }));
 
   router.get("/mine", validate(reportQuerySchema, "query"), asyncRoute(async (req, res) => {
-    return res.json(await listReports(db, req.identity, req.validated.query, maxUploadBytes, req.identity.id));
+    return res.json(await listReports(db, req.identity, req.validated.query, maxUploadBytes));
+  }));
+
+  router.get("/:id/comments", validate(idParamsSchema, "params"), asyncRoute(async (req, res) => {
+    const reportId = req.validated.params.id;
+    const [report] = await db.select({ id: reports.id })
+      .from(reports)
+      .where(and(
+        eq(reports.id, reportId),
+        isNull(reports.archivedAt),
+        ...reportOwnerFilters(req.identity),
+      ))
+      .limit(1);
+    if (!report) throw new HttpError(404, "Report not found.");
+
+    const comments = await db.select({
+      id: reportComments.id,
+      authorName: reportComments.authorName,
+      authorDesignation: reportComments.authorDesignation,
+      body: reportComments.body,
+      createdAt: reportComments.createdAt,
+    })
+      .from(reportComments)
+      .where(eq(reportComments.reportId, reportId))
+      .orderBy(asc(reportComments.createdAt), asc(reportComments.id));
+    return res.json({
+      success: true,
+      data: comments.map((comment) => ({
+        id: String(comment.id),
+        authorName: comment.authorName,
+        authorDesignation: comment.authorDesignation,
+        body: comment.body,
+        createdAt: comment.createdAt,
+      })),
+    });
+  }));
+
+  router.post("/:id/comments", validate(idParamsSchema, "params"), validate(reportCommentSchema), asyncRoute(async (req, res) => {
+    const reportId = req.validated.params.id;
+    const [report] = await db.select({ id: reports.id })
+      .from(reports)
+      .where(and(
+        eq(reports.id, reportId),
+        isNull(reports.archivedAt),
+        ...reportOwnerFilters(req.identity),
+      ))
+      .limit(1);
+    if (!report) throw new HttpError(404, "Report not found.");
+
+    const [comment] = await db.insert(reportComments).values({
+      reportId,
+      authorId: req.identity.id,
+      authorName: req.identity.name,
+      authorDesignation: req.identity.designation || "",
+      body: req.validated.body.body,
+    }).returning({
+      id: reportComments.id,
+      authorName: reportComments.authorName,
+      authorDesignation: reportComments.authorDesignation,
+      body: reportComments.body,
+      createdAt: reportComments.createdAt,
+    });
+    return res.status(201).json({
+      success: true,
+      data: {
+        id: String(comment.id),
+        authorName: comment.authorName,
+        authorDesignation: comment.authorDesignation,
+        body: comment.body,
+        createdAt: comment.createdAt,
+      },
+    });
   }));
 
   router.get("/by-uploader/:punchId", requireAdmin, validate(punchIdParamsSchema, "params"), validate(reportQuerySchema, "query"), asyncRoute(async (req, res) => {
@@ -461,6 +536,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       title: reports.title,
       description: reports.description,
       uploaderName: reports.uploaderName,
+      uploaderDesignation: reports.uploaderDesignation,
       reportDate: reports.reportDate,
       fileName: reports.fileName,
       storageKey: reports.storageKey,
@@ -513,6 +589,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       title: reports.title,
       description: reports.description,
       uploaderName: reports.uploaderName,
+      uploaderDesignation: reports.uploaderDesignation,
       reportDate: reports.reportDate,
       fileName: reports.fileName,
       storageKey: reports.storageKey,
@@ -556,6 +633,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       title: reports.title,
       description: reports.description,
       uploaderName: reports.uploaderName,
+      uploaderDesignation: reports.uploaderDesignation,
       reportDate: reports.reportDate,
       fileName: reports.fileName,
       storageKey: reports.storageKey,
@@ -681,6 +759,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
           uploadedBy: req.identity.id,
           uploaderName: req.identity.name,
           uploaderPunchId: req.identity.punchId,
+          uploaderDesignation: req.identity.designation || "",
           reportDate: parsed.data.reportDate,
           title: parsed.data.title,
           description: parsed.data.description,
@@ -718,6 +797,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
         title: reportRow.title,
         projectName: reportRow.projectName,
         uploaderName: reportRow.uploaderName,
+        uploaderDesignation: reportRow.uploaderDesignation,
         reportDate: reportRow.reportDate,
         description: reportRow.description,
         fileNames: reportRow.files.map((file) => file.fileName),

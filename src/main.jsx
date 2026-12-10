@@ -487,6 +487,11 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [maxUploadBytes, setMaxUploadBytes] = useState(512 * 1024 * 1024);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [selectedReport, setSelectedReport] = useState(null);
+  const [reportComments, setReportComments] = useState([]);
+  const [isLoadingReportComments, setIsLoadingReportComments] = useState(false);
+  const [reportCommentsError, setReportCommentsError] = useState("");
+  const [reportCommentDraft, setReportCommentDraft] = useState("");
+  const [isSubmittingReportComment, setIsSubmittingReportComment] = useState(false);
   const [editingReport, setEditingReport] = useState(null);
   const [isSavingReport, setIsSavingReport] = useState(false);
   const [isProjectFormOpen, setIsProjectFormOpen] = useState(false);
@@ -536,6 +541,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const userInitials = currentUser.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
   const isAdministrator = user.role === "admin" || user.role === "super_admin";
   const isSuperUser = user.role === "super_admin";
+  const isProjectMember = Boolean(user.projectId);
   const isProjectManager = !isAdministrator && user.role === "project_manager" && Boolean(user.projectManagerProjectIds?.length);
   const canManageOwnPassword = ["employee", "project_manager"].includes(user.role);
   const canManageProjectReports = isAdministrator || isProjectManager;
@@ -597,6 +603,26 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     void loadWorkspace();
     return () => { active = false; };
   }, [isAdministrator, isProjectManager, user.projectManagerProjectIds]);
+
+  useEffect(() => {
+    if (!selectedReport) return undefined;
+    let active = true;
+    setReportComments([]);
+    setReportCommentsError("");
+    setReportCommentDraft("");
+    setIsLoadingReportComments(true);
+    apiRequest(`/api/reports/${encodeURIComponent(selectedReport.id)}/comments`)
+      .then((result) => {
+        if (active) setReportComments(result.data);
+      })
+      .catch((error) => {
+        if (active) setReportCommentsError(error instanceof Error ? error.message : "Unable to load comments.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingReportComments(false);
+      });
+    return () => { active = false; };
+  }, [selectedReport?.id]);
 
   useEffect(() => {
     const handleLogoutShortcut = (event) => {
@@ -1200,6 +1226,26 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     setIsUploadConfirming(true);
   };
 
+  const submitReportComment = async (event) => {
+    event.preventDefault();
+    const body = reportCommentDraft.trim();
+    if (!selectedReport || !body || isSubmittingReportComment) return;
+    setIsSubmittingReportComment(true);
+    setReportCommentsError("");
+    try {
+      const result = await apiRequest(`/api/reports/${encodeURIComponent(selectedReport.id)}/comments`, {
+        method: "POST",
+        body: { body },
+      });
+      setReportComments((comments) => [...comments, result.data]);
+      setReportCommentDraft("");
+    } catch (error) {
+      setReportCommentsError(error instanceof Error ? error.message : "Unable to post your comment.");
+    } finally {
+      setIsSubmittingReportComment(false);
+    }
+  };
+
   const confirmReportUpload = async () => {
     const error = validateReportFiles(selectedFiles, maxUploadBytes);
     if (error) {
@@ -1226,7 +1272,9 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         ? "Report was uploaded, but its email notification failed."
         : isAdministrator
           ? "Report uploaded and shared with the project."
-          : "Report uploaded and added to your report log.");
+          : isProjectMember
+            ? "Report uploaded and shared with your project."
+            : "Report uploaded and added to your report log.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Unable to upload the report.");
     } finally {
@@ -1681,7 +1729,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
         <div className="nav-label">WORKSPACE</div>
         <nav className="main-nav" aria-label="Main navigation">
-          <button className={`nav-item ${activePage === "Overview" ? "nav-active" : ""}`} onClick={() => navigate("Overview")}><LayoutDashboard size={18} /><span>{isAdministrator ? "Overview" : "My report log"}</span>{!isAdministrator && <span className="nav-count">{reports.length}</span>}</button>
+          <button className={`nav-item ${activePage === "Overview" ? "nav-active" : ""}`} onClick={() => navigate("Overview")}><LayoutDashboard size={18} /><span>{isAdministrator ? "Overview" : isProjectMember ? "Project report log" : "My report log"}</span>{!isAdministrator && <span className="nav-count">{reports.length}</span>}</button>
           {isAdministrator && <>
             <button className={`nav-item ${activePage === "Reports" ? "nav-active" : ""}`} onClick={() => navigate("Reports")}><FileText size={18} /><span>Reports</span><span className="nav-count">{reports.length}</span></button>
             <button className={`nav-item ${activePage === "Projects" ? "nav-active" : ""}`} onClick={() => navigate("Projects")}><FolderKanban size={18} /><span>Projects</span></button>
@@ -1833,12 +1881,12 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                   {isAdministrator && activePage === "Overview" ? <div className="overview-heading-title">
                     <h1>{timeGreeting}, {greetingName}</h1>
                     <span className="overview-clock"><Clock3 size={15} /><time dateTime={clockNow.toISOString()}>{clockTime}<span> · {clockDate}</span></time></span>
-                  </div> : <h1>{isProjectManager
+                  </div> : <h1>                  {isProjectManager
                     ? "Project reports"
-                    : !isAdministrator ? "My report log" : activePage === "Overview" ? `Good morning, ${greetingName}` : "Reports"}</h1>}
+                    : !isAdministrator ? isProjectMember ? "Project report log" : "My report log" : activePage === "Overview" ? `Good morning, ${greetingName}` : "Reports"}</h1>}
                   <p>{isProjectManager
                     ? "Manage reports in your assigned projects."
-                    : !isAdministrator ? "Review your submitted reports, organized by report date." : activePage === "Overview" ? "A clear view of updates across all your projects." : "Browse, filter, and download reports shared by your team."}</p>
+                    : !isAdministrator ? isProjectMember ? "Review reports shared with your project and your own submissions." : "Review your submitted reports, organized by report date." : activePage === "Overview" ? "A clear view of updates across all your projects." : "Browse, filter, and download reports shared by your team."}</p>
                 </div>
                 {canUploadReports && <button className="button button-primary" onClick={openUpload}><Upload size={17} /> Upload report</button>}
               </section>
@@ -1879,7 +1927,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                 <div className="section-heading">
                   <div>
                     <h2>{!canManageProjectReports ? "Dated report log" : projectFilter === "all" ? "Recent reports" : projects.find((project) => project.id === projectFilter)?.name}</h2>
-                    <p>{filteredReports.length} reports {!canManageProjectReports ? "in your history" : projectFilter !== "all" ? "in this project" : "across your projects"}</p>
+                    <p>{filteredReports.length} reports {!canManageProjectReports ? isProjectMember ? "shared with your project" : "in your history" : projectFilter !== "all" ? "in this project" : "across your projects"}</p>
                   </div>
                   {canManageProjectReports && projectFilter !== "all" && projects.find((project) => project.id === projectFilter) && <button className="button button-secondary" type="button" disabled={hasInvalidDateRange} title={dateFromFilter || dateToFilter ? `Exports reports from ${dateFromFilter || "any date"} to ${dateToFilter || "any date"}` : "Exports all dates"} onClick={() => exportProjectReports(projects.find((project) => project.id === projectFilter))}><ArrowDownToLine size={15} /> Export project ZIP</button>}
                   {activePage === "Overview" && isAdministrator && <button className="text-button" onClick={() => navigate("Reports")}>View all reports <ArrowUpRight size={15} /></button>}
@@ -1928,7 +1976,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                     onArchive={archiveReport}
                     onToggleSelection={(selected) => toggleReportSelection(report.id, selected)}
                   />)}
-                  {filteredReports.length === 0 && <div className="mobile-report-empty"><FileText size={22} /><strong>{canManageProjectReports ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</div>}
+                  {filteredReports.length === 0 && <div className="mobile-report-empty"><FileText size={22} /><strong>{canManageProjectReports || isProjectMember ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : isProjectMember ? "Reports submitted to your project will appear here." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</div>}
                 </div>
 
                 <div className="table-wrap desktop-report-table">
@@ -1957,7 +2005,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                             }}
                           /></td>}
                           <td className="report-id-cell" data-label="Report ID">{report.id}</td>
-                          <td className="report-cell" data-label="Title"><span className="file-icon"><FileText size={18} /></span><button className="report-copy report-open" onClick={() => setSelectedReport(report)} aria-label={`View details for ${report.title}`}><strong>{report.title}</strong></button></td>
+                          <td className="report-cell" data-label="Title"><span className="file-icon"><FileText size={18} /></span><button className="report-copy report-open" onClick={() => setSelectedReport(report)} aria-label={`View details for ${report.title}`}><strong>{report.title}</strong><small>By {report.user}{report.designation ? ` · ${report.designation}` : ""}</small></button></td>
                           <td className="report-description-cell" data-label="Description"><span>{report.description || "—"}</span></td>
                           <td data-label="Project"><span className={`project-tag tag-${project?.color}`}>{project?.shortName}</span></td>
                           {canManageProjectReports && <td data-label="Uploaded by"><span className="uploader"><span className="mini-avatar">{report.user.split(" ").map((part) => part[0]).join("")}</span>{report.user}</span></td>}
@@ -1971,11 +2019,11 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                           </div></td>
                         </tr>;
                       })}
-                      {filteredReports.length === 0 && <tr><td className="empty-state" colSpan={(canManageProjectReports ? 8 : 7) + (isSuperUser ? 1 : 0)}><span className="empty-icon"><File size={20} /></span><strong>{canManageProjectReports ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</td></tr>}
+                      {filteredReports.length === 0 && <tr><td className="empty-state" colSpan={(canManageProjectReports ? 8 : 7) + (isSuperUser ? 1 : 0)}><span className="empty-icon"><File size={20} /></span><strong>{canManageProjectReports || isProjectMember ? "No reports found" : "Your report log is empty"}</strong><span>{canManageProjectReports ? "Try changing your filters or upload a new report." : isProjectMember ? "Reports submitted to your project will appear here." : "Once you submit a report, it will appear here by date."}</span>{canUploadReports && <button className="button button-secondary" onClick={openUpload}><Plus size={16} /> Upload a report</button>}</td></tr>}
                     </tbody>
                   </table>
                 </div>
-                <div className="table-footer"><span>Showing <strong>{filteredReports.length}</strong> of <strong>{reports.length}</strong> reports</span><span className="table-footer-note">{canManageProjectReports ? <><UsersRound size={15} /> {isProjectManager ? "Assigned project workspace" : "Shared workspace"}</> : <><ShieldCheck size={15} /> Only you and administrators can see these reports</>}</span></div>
+                <div className="table-footer"><span>Showing <strong>{filteredReports.length}</strong> of <strong>{reports.length}</strong> reports</span><span className="table-footer-note">{canManageProjectReports ? <><UsersRound size={15} /> {isProjectManager ? "Assigned project workspace" : "Shared workspace"}</> : <><ShieldCheck size={15} /> Shared with project members and administrators</>}</span></div>
               </section>
 
               <div className="integration-note"><ShieldCheck size={17} /><span><strong>One login for every project.</strong> Reports are stored on this server and shared with authenticated project users.</span><button onClick={() => setNotice("Email notifications can be configured by the administrator.")}>Notifications <ArrowUpRight size={14} /></button></div>
@@ -2036,7 +2084,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       {reportLogPerson && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setReportLogPerson(null); }}>
         <section className="upload-modal report-detail-modal employee-report-log-modal" role="dialog" aria-modal="true" aria-labelledby="employee-report-log-title">
           <div className="modal-heading">
-            <div><span className="modal-icon"><FileText size={19} /></span><div><h2 id="employee-report-log-title">{reportLogPerson.name}'s report log</h2><p>Punch ID {reportLogPerson.punchId} · {employeeReports.length} reports</p></div></div>
+            <div><span className="modal-icon"><FileText size={19} /></span><div><h2 id="employee-report-log-title">{reportLogPerson.name}'s report log</h2><p>{reportLogPerson.designation} · {employeeReports.length} reports</p></div></div>
             <button className="icon-button" aria-label={`Close ${reportLogPerson.name}'s report log`} onClick={() => setReportLogPerson(null)}><X size={19} /></button>
           </div>
           {isEmployeeReportsLoading ? <div className="file-preview-message" role="status">Loading report history…</div>
@@ -2066,7 +2114,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
               </label>
               <div className="form-grid">
                 <label className="form-label">Report date <span className="required">*</span><input type="date" required value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></label>
-                <label className="form-label">Uploaded by<input value={`${currentUser} · Punch ID`} readOnly /></label>
+                <label className="form-label">Uploaded by<input value={`${currentUser}${user.designation ? ` · ${user.designation}` : ""}`} readOnly /></label>
               </div>
               <label className="form-label">Report title <span className="required">*</span><input required maxLength="100" placeholder="e.g. Weekly site progress report" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
               <label className="form-label">Description <span className="optional">(optional)</span><textarea rows="3" maxLength="500" placeholder="Add a short note about this report..." value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
@@ -2095,11 +2143,11 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                 </div>}
                 {selectedFiles.length > 0 && validateReportFiles(selectedFiles, maxUploadBytes) && <span className="field-error" role="alert">{validateReportFiles(selectedFiles, maxUploadBytes)}</span>}
               </div>
-              <div className="modal-footer"><span><ShieldCheck size={15} /> Shared with administrators</span><div><button type="button" className="button button-secondary" onClick={() => setIsUploadOpen(false)} disabled={isUploading}>Cancel</button><button type="submit" className="button button-primary" disabled={!selectedFiles.length || Boolean(validateReportFiles(selectedFiles, maxUploadBytes)) || isUploading}><Upload size={16} /> Review upload</button></div></div>
+              <div className="modal-footer"><span><ShieldCheck size={15} /> Shared with this project</span><div><button type="button" className="button button-secondary" onClick={() => setIsUploadOpen(false)} disabled={isUploading}>Cancel</button><button type="submit" className="button button-primary" disabled={!selectedFiles.length || Boolean(validateReportFiles(selectedFiles, maxUploadBytes)) || isUploading}><Upload size={16} /> Review upload</button></div></div>
             </> : <section className="upload-confirmation" aria-live="polite">
               <span className="drop-icon"><ShieldCheck size={19} /></span>
               <h3>Confirm report upload</h3>
-              <p><strong>{form.title}</strong> will be shared with administrators and attached to {projects.find((project) => project.id === form.projectId)?.name || "the selected project"}.</p>
+              <p><strong>{form.title}</strong> will be shared with members of {projects.find((project) => project.id === form.projectId)?.name || "the selected project"}.</p>
               <p>{selectedFiles.length} file{selectedFiles.length === 1 ? "" : "s"} · {(selectedFiles.reduce((total, file) => total + file.size, 0) / (1024 * 1024)).toFixed(2)} MB total</p>
               <div className="upload-confirmation-actions"><button type="button" className="button button-secondary" onClick={() => setIsUploadConfirming(false)} disabled={isUploading}>Back to edit</button><button type="button" className="button button-primary" onClick={confirmReportUpload} disabled={isUploading}><Upload size={16} /> {isUploading ? "Uploading…" : "Confirm and upload"}</button></div>
             </section>}
@@ -2113,11 +2161,27 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           <dl className="report-detail-grid">
             <div><dt>Project</dt><dd>{selectedReport.projectName || projects.find((item) => item.id === selectedReport.projectId)?.name || "Project"}</dd></div>
             <div><dt>Report date</dt><dd>{formatDate(selectedReport.date)}</dd></div>
-            <div><dt>Uploaded by</dt><dd>{selectedReport.user}</dd></div>
+            <div><dt>Uploaded by</dt><dd>{selectedReport.user}{selectedReport.designation && <span> · {selectedReport.designation}</span>}</dd></div>
             <div><dt>Attachments</dt><dd>{selectedReport.files?.length || 1} file{(selectedReport.files?.length || 1) === 1 ? "" : "s"}</dd></div>
             <div className="report-detail-description"><dt>Description</dt><dd>{selectedReport.description || "No description provided."}</dd></div>
           </dl>
           <ReportAttachments report={selectedReport} onDownload={downloadReport} />
+          <section className="report-comments" aria-labelledby="report-comments-title">
+            <div className="report-comments-heading"><h3 id="report-comments-title">Project comments</h3><span>{reportComments.length}</span></div>
+            {isLoadingReportComments ? <p className="report-comments-status" role="status">Loading comments…</p>
+              : reportComments.length ? <ol className="report-comments-list">
+                {reportComments.map((comment) => <li key={comment.id}>
+                  <div className="report-comment-author"><strong>{comment.authorName}</strong><span>{comment.authorDesignation ? `${comment.authorDesignation} · ` : ""}{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(comment.createdAt))}</span></div>
+                  <p>{comment.body}</p>
+                </li>)}
+              </ol> : !reportCommentsError && <p className="report-comments-status">No comments yet.</p>}
+            {reportCommentsError && <p className="field-error" role="alert">{reportCommentsError}</p>}
+            <form className="report-comment-form" onSubmit={submitReportComment}>
+              <label className="form-label" htmlFor="report-comment">Add a comment</label>
+              <textarea id="report-comment" rows="3" maxLength="2000" required value={reportCommentDraft} onChange={(event) => setReportCommentDraft(event.target.value)} placeholder="Write a comment for project members…" />
+              <button type="submit" className="button button-primary" disabled={!reportCommentDraft.trim() || isSubmittingReportComment}>{isSubmittingReportComment ? "Posting…" : "Post comment"}</button>
+            </form>
+          </section>
         </section>
       </div>}
       {editingReport && <ReportEditModal
@@ -2510,7 +2574,7 @@ function MobileReportCard({ report, project, isAdministrator, canDelete, canMana
       <time dateTime={report.date}>{formatDate(report.date)}</time>
     </div>
     <p className="mobile-report-description">{report.description || "No description provided."}</p>
-    {isAdministrator && <p className="mobile-report-uploader"><span>Uploaded by</span><strong>{report.user}</strong></p>}
+    <p className="mobile-report-uploader"><span>Uploaded by</span><strong>{report.user}{report.designation ? ` · ${report.designation}` : ""}</strong></p>
     <section className="mobile-report-attachments" aria-label="Report attachments">
       <div className="mobile-report-attachments-heading"><strong>Attachments</strong><span>{attachments.length} {attachments.length === 1 ? "file" : "files"}</span></div>
       <div className="mobile-report-attachment-list">

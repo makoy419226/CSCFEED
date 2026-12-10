@@ -54,6 +54,7 @@ export const reports = cscfeed.table("reports", {
     .references(() => accounts.id, { onDelete: "set null" }),
   uploaderName: text("uploader_name").notNull(),
   uploaderPunchId: text("uploader_punch_id").notNull(),
+  uploaderDesignation: text("uploader_designation").notNull().default(""),
   reportDate: date("report_date", { mode: "string" }).notNull().default(sql`CURRENT_DATE`),
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
@@ -82,6 +83,20 @@ export const reportFiles = cscfeed.table("report_files", {
 }, (table) => [
   uniqueIndex("report_files_storage_key_unique").on(table.storageKey),
   index("report_files_report_id_idx").on(table.reportId),
+]);
+
+export const reportComments = cscfeed.table("report_comments", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  reportId: bigint("report_id", { mode: "number" })
+    .notNull()
+    .references(() => reports.id, { onDelete: "cascade" }),
+  authorId: bigint("author_id", { mode: "number" }).references(() => accounts.id, { onDelete: "set null" }),
+  authorName: text("author_name").notNull(),
+  authorDesignation: text("author_designation").notNull().default(""),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("report_comments_report_created_idx").on(table.reportId, table.createdAt),
 ]);
 
 export const manpowerTransfers = cscfeed.table("manpower_transfers", {

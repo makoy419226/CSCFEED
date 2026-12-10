@@ -93,8 +93,10 @@ test("appointed Project Managers sign in and receive all assigned project ids", 
   const db = createDb({
     id: 15,
     fullName: "Project Manager",
+    designation: "Site Engineer",
     role: "project_manager",
     punchId: "4567",
+    projectId: 5,
     active: true,
     projectManagerProjects: [{ id: 5 }, { id: 8 }],
   });
@@ -104,6 +106,8 @@ test("appointed Project Managers sign in and receive all assigned project ids", 
 
   assert.equal(response.status, 200);
   assert.equal(body.user.role, "project_manager");
+  assert.equal(body.user.designation, "Site Engineer");
+  assert.equal(body.user.projectId, "5");
   assert.deepEqual(body.user.projectManagerProjectIds, ["5", "8"]);
 });
 

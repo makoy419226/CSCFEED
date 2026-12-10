@@ -62,6 +62,7 @@ export async function resolveIdentity(db, token) {
     .select({
       id: accounts.id,
       name: accounts.fullName,
+      designation: accounts.designation,
       role: accounts.accountRole,
       punchId: accounts.punchId,
       projectId: accounts.projectId,
@@ -81,6 +82,7 @@ export async function resolveIdentity(db, token) {
     ? {
       id: Number(record.id),
       name: record.name,
+      designation: record.designation || "",
       role: record.role,
       username: record.username || record.punchId,
       punchId: record.punchId,

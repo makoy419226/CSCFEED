@@ -26,10 +26,12 @@ export function createProjectsRouter({ db, ready }) {
   router.get("/", asyncRoute(async (req, res) => {
     if (!ready()) throw new HttpError(503, "Project data is not available until the database is ready.");
     const filters = [eq(projects.active, true)];
-    if (!hasAdminAccess(req.identity.role) && req.identity.projectManagerProjectIds?.length) {
-      filters.push(inArray(projects.id, req.identity.projectManagerProjectIds.map(Number)));
-    } else if (!hasAdminAccess(req.identity.role) && req.identity.role === "employee" && req.identity.projectId) {
-      filters.push(eq(projects.id, Number(req.identity.projectId)));
+    if (!hasAdminAccess(req.identity.role)) {
+      const visibleProjectIds = [...new Set([
+        req.identity.projectId,
+        ...(req.identity.projectManagerProjectIds || []),
+      ].filter(Boolean).map(Number))];
+      filters.push(inArray(projects.id, visibleProjectIds));
     }
     const [rows, reportCounts] = await Promise.all([
       db.select({

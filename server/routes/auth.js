@@ -60,8 +60,10 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
       const [record] = await db.select({
         id: accounts.id,
         fullName: accounts.fullName,
+        designation: accounts.designation,
         role: accounts.accountRole,
         punchId: accounts.punchId,
+        projectId: accounts.projectId,
         active: accounts.active,
         username: authCredentials.username,
         passwordHash: authCredentials.passwordHash,
@@ -80,8 +82,10 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
       const [record] = await db.select({
         id: accounts.id,
         fullName: accounts.fullName,
+        designation: accounts.designation,
         role: accounts.accountRole,
         punchId: accounts.punchId,
+        projectId: accounts.projectId,
         passwordHash: authCredentials.passwordHash,
       })
         .from(accounts)
@@ -122,10 +126,13 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
     return res.json({
       success: true,
       user: {
+        id: Number(account.id),
         name: account.fullName,
+        designation: account.designation || "",
         role: account.role,
         username: account.username || account.punchId,
         punchId: account.punchId,
+        projectId: account.projectId ? String(account.projectId) : null,
         projectManagerProjectIds,
       },
     });

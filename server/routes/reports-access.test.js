@@ -46,6 +46,7 @@ function createDb(role, reportRows = [], accountRows = [], projectManagerProject
               role,
               punchId: role === "super_admin" ? "0000" : "1234",
               username: role,
+              projectId: role === "employee" ? "3" : null,
               projectManagerProjectIds: ids.map(String),
             }];
           }
@@ -65,6 +66,7 @@ function createDb(role, reportRows = [], accountRows = [], projectManagerProject
 
 async function withReportsApp(db, run) {
   const app = express();
+  app.use(express.json());
   app.use("/api/reports", createReportsRouter({ db, maxUploadBytes: 1024 }));
   app.use(handleError);
   const server = app.listen(0, "127.0.0.1");
@@ -72,8 +74,9 @@ async function withReportsApp(db, run) {
 
   try {
     const { port } = server.address();
-    await run((path) => fetch(`http://127.0.0.1:${port}/api/reports${path}`, {
-      headers: { cookie: "cscfeed_session=test-session" },
+    await run((path, options = {}) => fetch(`http://127.0.0.1:${port}/api/reports${path}`, {
+      ...options,
+      headers: { ...options.headers, cookie: "cscfeed_session=test-session" },
     }));
   } finally {
     await new Promise((resolve, reject) => {
@@ -82,7 +85,7 @@ async function withReportsApp(db, run) {
   }
 }
 
-test("employees cannot list workspace reports and file lookups remain owner-scoped", async () => {
+test("employees cannot list workspace reports and file lookups remain project-scoped", async () => {
   const listDb = createDb("employee");
   await withReportsApp(listDb, async (get) => {
     const listResponse = await get("/");
@@ -108,17 +111,20 @@ test("employees cannot list workspace reports and file lookups remain owner-scop
     const sqlParts = readSqlParts(fileFilter.condition);
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "uploaded_by"));
     assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 1));
+    assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "project_id"));
+    assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 3));
   });
 });
 
-test("employees can see their own reports in the dated log", async () => {
+test("project members can see project reports in the dated log", async () => {
   const db = createDb("employee", [{
     id: 17,
     projectId: 3,
     projectName: "Project A",
     title: "Daily progress",
     description: "Site update",
-    uploaderName: "Test User",
+    uploaderName: "Another User",
+    uploaderDesignation: "Site Engineer",
     reportDate: "2026-11-25",
     fileName: "progress.pdf",
     fileSizeBytes: 123,
@@ -132,10 +138,83 @@ test("employees can see their own reports in the dated log", async () => {
     assert.equal(body.data.length, 1);
     assert.equal(body.data[0].title, "Daily progress");
     assert.equal(body.data[0].date, "2026-11-25");
+    assert.equal(body.data[0].user, "Another User");
+    assert.equal(body.data[0].designation, "Site Engineer");
+    assert.equal(body.data[0].punchId, undefined);
     const ownReportsFilter = db.whereConditions.find(({ selectCall }) => selectCall === 2);
     const sqlParts = readSqlParts(ownReportsFilter.condition);
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "uploaded_by"));
     assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 1));
+    assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "project_id"));
+    assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 3));
+  });
+});
+
+test("project members can post comments with full-name and designation attribution", async () => {
+  let inserted;
+  let selectCalls = 0;
+  const whereConditions = [];
+  const db = {
+    select() {
+      const selectCall = ++selectCalls;
+      return {
+        from() { return this; },
+        innerJoin() { return this; },
+        leftJoin() { return this; },
+        where(condition) {
+          whereConditions.push({ selectCall, condition });
+          return this;
+        },
+        async limit() {
+          return selectCall === 1
+            ? [{
+              id: 1,
+              name: "Test User",
+              role: "employee",
+              punchId: "1234",
+              designation: "Site Engineer",
+              username: "employee",
+              projectId: "3",
+              projectManagerProjectIds: [],
+            }]
+            : [{ id: 17 }];
+        },
+      };
+    },
+    insert() {
+      return {
+        values(values) {
+          inserted = values;
+          return {
+            async returning() {
+              return [{ id: 9, ...values, createdAt: new Date("2026-11-25T10:00:00Z") }];
+            },
+          };
+        },
+      };
+    },
+  };
+
+  await withReportsApp(db, async (request) => {
+    const response = await request("/17/comments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ body: "Reviewed the progress." }),
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 201);
+    assert.equal(body.data.authorName, "Test User");
+    assert.equal(body.data.authorDesignation, "Site Engineer");
+    assert.equal(body.data.authorPunchId, undefined);
+    assert.equal(body.data.body, "Reviewed the progress.");
+    assert.equal(inserted.authorId, 1);
+    assert.equal(inserted.authorName, "Test User");
+    assert.equal(inserted.authorDesignation, "Site Engineer");
+    const reportScope = whereConditions.find(({ selectCall }) => selectCall === 2);
+    const sqlParts = readSqlParts(reportScope.condition);
+    assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "project_id"));
+    assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 3));
   });
 });
 

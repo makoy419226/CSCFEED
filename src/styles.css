@@ -449,6 +449,21 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
 .report-detail-grid dd { margin: 0; overflow-wrap: anywhere; color: #354258; font-size: 12px; font-weight: 600; }
 .report-detail-grid dd span { color: #8995a6; font-size: 10px; font-weight: 400; }
 .report-detail-description { grid-column: 1 / -1; }
+.report-comments { display: grid; gap: 12px; margin-top: 16px; padding-top: 15px; border-top: 1px solid #edf0f4; }
+.report-comments-heading { display: flex; align-items: center; gap: 8px; }
+.report-comments-heading h3 { margin: 0; color: #354258; font-size: 13px; }
+.report-comments-heading > span { display: grid; min-width: 20px; height: 20px; place-items: center; border-radius: 10px; color: #66758b; background: #edf2f7; font-size: 10px; }
+.report-comments-status { margin: 0; color: #8793a5; font-size: 11px; }
+.report-comments-list { display: grid; max-height: 230px; gap: 10px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.report-comments-list li { padding: 10px 11px; border: 1px solid #edf0f4; border-radius: 7px; background: #fbfcfe; }
+.report-comment-author { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.report-comment-author strong { color: #455369; font-size: 11px; }
+.report-comment-author span { color: #8995a6; font-size: 9px; }
+.report-comments-list li > p { margin: 6px 0 0; color: #526077; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-comment-form { display: grid; justify-items: start; gap: 8px; }
+.report-comment-form textarea { width: 100%; padding: 9px 10px; border: 1px solid #e1e6ed; border-radius: 6px; color: #455369; background: #fff; font-size: 11px; resize: vertical; }
+.report-comment-form .form-label { margin: 0; }
+.report-comment-form .button { min-height: 34px; }
 .report-package-action { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; border: 1px solid var(--brand-blue-border); border-radius: 8px; background: var(--brand-blue-soft); }
 .report-package-action > div { display: grid; min-width: 0; gap: 4px; }
 .report-package-action strong { color: #43536b; font-size: 11px; }

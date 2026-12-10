@@ -45,7 +45,7 @@ export async function notifyReportCreated(report) {
     subject: `New project report: ${report.title}`,
     text: [
       `Project: ${report.projectName}`,
-      `Uploaded by: ${report.uploaderName}`,
+      `Uploaded by: ${report.uploaderName}${report.uploaderDesignation ? ` · ${report.uploaderDesignation}` : ""}`,
       `Report date: ${report.reportDate}`,
       `Description: ${report.description || "(none)"}`,
       `Files:\n${report.fileNames.map((fileName) => `- ${fileName}`).join("\n")}`,

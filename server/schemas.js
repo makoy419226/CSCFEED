@@ -119,3 +119,7 @@ export const reportFormSchema = z.object({
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().max(2000).default(""),
 });
+
+export const reportCommentSchema = z.object({
+  body: z.string().trim().min(1).max(2000),
+}).strict();
