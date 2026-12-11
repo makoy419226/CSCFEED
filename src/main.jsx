@@ -27,6 +27,7 @@ import {
   Menu,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
@@ -485,6 +486,8 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [selectedReportIds, setSelectedReportIds] = useState([]);
   const [isDeletingReports, setIsDeletingReports] = useState(false);
   const [isDataLoading, setIsDataLoading] = useState(true);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [maxUploadBytes, setMaxUploadBytes] = useState(512 * 1024 * 1024);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -531,6 +534,8 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
   const profileMenuRef = useRef(null);
+  const refreshTimer = useRef(null);
+  const previousCommentReportId = useRef(null);
   const currentUser = user.name;
   const greetingName = currentUser.trim().split(/\s+/)[0];
   const currentHour = clockNow.getHours();
@@ -577,6 +582,38 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     });
   }, [onLogout]);
 
+  const refreshCurrentPage = useCallback(() => {
+    setRefreshVersion((version) => version + 1);
+    setIsRefreshing(true);
+    window.clearTimeout(refreshTimer.current);
+    refreshTimer.current = window.setTimeout(() => {
+      setIsRefreshing(false);
+      refreshTimer.current = null;
+    }, 900);
+  }, []);
+
+  useEffect(() => {
+    const handleRefreshShortcut = (event) => {
+      const standardRefresh = (event.ctrlKey || event.metaKey)
+        && !event.shiftKey
+        && !event.altKey
+        && event.key.toLowerCase() === "r";
+      const functionRefresh = event.key === "F5"
+        && !event.ctrlKey
+        && !event.metaKey
+        && !event.altKey;
+      if (!standardRefresh && !functionRefresh) return;
+      event.preventDefault();
+      event.stopPropagation();
+      refreshCurrentPage();
+    };
+
+    window.addEventListener("keydown", handleRefreshShortcut, true);
+    return () => window.removeEventListener("keydown", handleRefreshShortcut, true);
+  }, [refreshCurrentPage]);
+
+  useEffect(() => () => window.clearTimeout(refreshTimer.current), []);
+
   useEffect(() => {
     let active = true;
     const loadWorkspace = async () => {
@@ -592,7 +629,12 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         if (!active) return;
         setProjects(projectResult.data);
         setReports(reportResult.data);
-        if (isProjectManager) setProjectFilter("all");
+        if (isProjectManager) {
+          setProjectFilter((current) => current === "all"
+            || projectResult.data.some((project) => String(project.id) === String(current))
+            ? current
+            : "all");
+        }
         setMaxUploadBytes(configResult.maxUploadBytes);
         if (manpowerResult) setManpower(manpowerResult.data);
         if (transferLogResult) setManpowerTransferLog(transferLogResult.data);
@@ -605,15 +647,21 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
     void loadWorkspace();
     return () => { active = false; };
-  }, [isAdministrator, isProjectManager, user.projectManagerProjectIds]);
+  }, [isAdministrator, isProjectManager, refreshVersion, user.projectManagerProjectIds]);
 
   useEffect(() => {
-    if (!selectedReport) return undefined;
+    if (!selectedReport) {
+      previousCommentReportId.current = null;
+      return undefined;
+    }
     let active = true;
-    setReportComments([]);
-    setReportCommentSearch("");
-    setReportCommentsError("");
-    setReportCommentDraft("");
+    if (previousCommentReportId.current !== selectedReport.id) {
+      setReportComments([]);
+      setReportCommentSearch("");
+      setReportCommentsError("");
+      setReportCommentDraft("");
+      previousCommentReportId.current = selectedReport.id;
+    }
     setIsLoadingReportComments(true);
     apiRequest(`/api/reports/${encodeURIComponent(selectedReport.id)}/comments`)
       .then((result) => {
@@ -626,7 +674,25 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         if (active) setIsLoadingReportComments(false);
       });
     return () => { active = false; };
-  }, [selectedReport?.id]);
+  }, [refreshVersion, selectedReport?.id]);
+
+  useEffect(() => {
+    if (!reportLogPerson) return undefined;
+    let active = true;
+    setIsEmployeeReportsLoading(true);
+    setEmployeeReportsError("");
+    apiRequest(`/api/reports/by-uploader/${encodeURIComponent(reportLogPerson.punchId)}`)
+      .then((result) => {
+        if (active) setEmployeeReports(result.data);
+      })
+      .catch((error) => {
+        if (active) setEmployeeReportsError(error instanceof Error ? error.message : "Unable to load this employee's reports.");
+      })
+      .finally(() => {
+        if (active) setIsEmployeeReportsLoading(false);
+      });
+    return () => { active = false; };
+  }, [refreshVersion, reportLogPerson?.punchId]);
 
   useEffect(() => {
     const handleLogoutShortcut = (event) => {
@@ -1211,20 +1277,12 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     window.setTimeout(() => setNotice(""), 5000);
   };
 
-  const openEmployeeReportLog = async (person) => {
+  const openEmployeeReportLog = (person) => {
     if (!isAdministrator) return;
     setReportLogPerson(person);
     setEmployeeReports([]);
     setEmployeeReportsError("");
     setIsEmployeeReportsLoading(true);
-    try {
-      const result = await apiRequest(`/api/reports/by-uploader/${encodeURIComponent(person.punchId)}`);
-      setEmployeeReports(result.data);
-    } catch (error) {
-      setEmployeeReportsError(error instanceof Error ? error.message : "Unable to load this employee's reports.");
-    } finally {
-      setIsEmployeeReportsLoading(false);
-    }
   };
 
   const submitReport = (event) => {
@@ -1790,6 +1848,15 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           <div className="breadcrumbs"><span className="breadcrumb-current" aria-current="page">{activePage}</span></div>
           <div className="topbar-actions">
             <span className="secure-label"><ShieldCheck size={15} /> Signed in</span>
+            <button
+              className={`icon-button page-refresh-button ${isRefreshing ? "page-refreshing" : ""}`}
+              type="button"
+              aria-label="Refresh current page data"
+              aria-keyshortcuts="Control+R Meta+R F5"
+              aria-busy={isRefreshing}
+              title="Refresh current page data (Ctrl/⌘+R or F5)"
+              onClick={refreshCurrentPage}
+            ><RefreshCw key={refreshVersion} size={17} /></button>
             <button className="icon-button notification-button" aria-label="Notifications" onClick={() => setNotice("You’re all caught up.")}><Bell size={18} /><span className="notification-dot" /></button>
             <div className="top-profile-menu" ref={profileMenuRef}>
               <button
@@ -2043,6 +2110,17 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           </ScreenTransition>
         </div>
       </main>
+
+      {isRefreshing && (
+        <div className="refresh-loading-overlay" role="status" aria-live="polite">
+          <div className="refresh-loading-card">
+            <span className="refresh-spinner" aria-hidden="true">
+              {Array.from({ length: 8 }, (_, index) => <span key={index} />)}
+            </span>
+            <span>Refreshing this page…</span>
+          </div>
+        </div>
+      )}
 
       {notice && <div className="toast" role="status"><Check size={17} /><span>{notice}</span><button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={16} /></button></div>}
 

@@ -103,6 +103,24 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .top-profile-menu { position: relative; display: flex; align-items: center; }
 .icon-button { position: relative; display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid transparent; border-radius: 8px; color: #748197; background: transparent; }
 .icon-button:hover { border-color: #e9edf2; background: #f7f9fb; }
+.icon-button.page-refresh-button { color: #64727c; }
+.page-refresh-button:hover { color: var(--brand-action); }
+.page-refresh-button.page-refreshing svg { animation: page-data-refresh .65s ease-in-out; }
+@keyframes page-data-refresh { to { transform: rotate(360deg); } }
+.refresh-loading-overlay { position: fixed; inset: 0; z-index: 999; display: grid; place-items: center; background: #f5f7faa8; -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); animation: refresh-overlay-enter .16s ease-out both; }
+.refresh-loading-card { display: flex; min-width: 154px; flex-direction: column; align-items: center; gap: 12px; padding: 18px 22px; border: 1px solid #d2d6dacc; border-radius: 15px; color: #59636d; background: #fffffff0; box-shadow: 0 12px 36px #252b351f; font-size: 11px; font-weight: 600; }
+.refresh-spinner { position: relative; width: 30px; height: 30px; animation: refresh-spinner-spin .9s steps(8, end) infinite; }
+.refresh-spinner span { position: absolute; top: 1px; left: 14px; width: 2px; height: 7px; border-radius: 2px; background: #64727c; transform-origin: 1px 14px; }
+.refresh-spinner span:nth-child(1) { opacity: 1; }
+.refresh-spinner span:nth-child(2) { opacity: .85; transform: rotate(45deg); }
+.refresh-spinner span:nth-child(3) { opacity: .7; transform: rotate(90deg); }
+.refresh-spinner span:nth-child(4) { opacity: .55; transform: rotate(135deg); }
+.refresh-spinner span:nth-child(5) { opacity: .4; transform: rotate(180deg); }
+.refresh-spinner span:nth-child(6) { opacity: .3; transform: rotate(225deg); }
+.refresh-spinner span:nth-child(7) { opacity: .2; transform: rotate(270deg); }
+.refresh-spinner span:nth-child(8) { opacity: .12; transform: rotate(315deg); }
+@keyframes refresh-spinner-spin { to { transform: rotate(360deg); } }
+@keyframes refresh-overlay-enter { from { opacity: 0; } to { opacity: 1; } }
 .notification-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border: 1px solid white; border-radius: 50%; background: #e88664; }
 .top-user { display: flex; align-items: center; gap: 7px; padding: 0; border: 0; color: #8792a3; background: transparent; }
 .top-profile-dropdown { position: absolute; z-index: 35; top: calc(100% + 13px); right: 0; width: min(220px, calc(100vw - 32px)); padding: 8px; border: 1px solid #e8ecf1; border-radius: 9px; background: white; box-shadow: 0 12px 32px #1a2c4026; }
