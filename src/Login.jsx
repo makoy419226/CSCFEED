@@ -118,7 +118,7 @@ export default function Login({ onLogin, serviceMessage = "" }) {
   return (
     <main className="login-shell">
       <section className="login-card" aria-labelledby="login-title">
-        <img className="login-logo" src="/concord-logo.png" alt="Concord logo" />
+        <img className="login-logo" src="/concord-header-mark.png" alt="Concord logo" />
         <p className="login-company">CONCORD STARS CONTRACTING L.L.C.</p>
         <p className="login-product">PROJECT REPORTS</p>
         <div className="login-heading">

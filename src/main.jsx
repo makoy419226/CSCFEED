@@ -1734,7 +1734,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       {mobileNavOpen && <button className="mobile-backdrop" aria-label="Close menu" onClick={() => setMobileNavOpen(false)} />}
       <aside className={`sidebar ${mobileNavOpen ? "sidebar-open" : ""}`}>
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); navigate("Overview"); }}>
-          <img className="brand-logo" src="/concord-logo.png" alt="Concord logo" />
+          <img className="brand-logo" src="/concord-header-mark.png" alt="Concord logo" />
           <span className="brand-name">CSC Feed</span>
         </a>
 

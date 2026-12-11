@@ -51,7 +51,7 @@ import {
 } from "../schemas.js";
 import { validate } from "../validation.js";
 
-const concordLogoPath = fileURLToPath(new URL("../../public/concord-logo.png", import.meta.url));
+const concordLogoPath = fileURLToPath(new URL("../../public/concord-header-mark.png", import.meta.url));
 
 function toAttachment(file) {
   const fileExtension = path.extname(file.fileName).slice(1).toUpperCase();
