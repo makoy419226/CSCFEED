@@ -26,7 +26,7 @@ function createDb(role, reportRows = [], accountRows = [], projectManagerProject
   const whereConditions = [];
   const ids = Array.isArray(projectManagerProjectIds) ? projectManagerProjectIds : [projectManagerProjectIds];
   const memberIds = assignedProjectIds || (role === "employee" ? [3] : []);
-  const reportSelectCall = role === "project_manager" || role === "employee" ? 3 : 2;
+  const reportSelectCall = 3;
   const db = {
     get selectCalls() { return selectCalls; },
     whereConditions,
@@ -53,17 +53,18 @@ function createDb(role, reportRows = [], accountRows = [], projectManagerProject
               projectManagerProjectIds: ids.map(String),
             }];
           }
-          if (role === "employee" && selectCall === 3 && reportRows.length) {
+          if (role === "employee" && selectCall === 3 && reportRows.length && accountRows.length === 0) {
             return [{ id: reportRows[0].id, projectId: reportRows[0].projectId }];
           }
-          if (accountRows.length && selectCall === (role === "employee" ? 3 : 2)) return accountRows;
-          return selectCall === 2 ? accountRows : [];
+          if (accountRows.length && ((role === "admin" && selectCall === 2) || (role === "employee" && selectCall === 3))) return accountRows;
+          if (role === "admin" && selectCall === 3) return reportRows;
+          return selectCall === 2 && role !== "employee" ? accountRows : [];
         },
         async orderBy() {
           if (table === accountProjectAssignments) return memberIds.map((id) => ({ id }));
           if (role === "project_manager" && selectCall === 2) return ids.map((id) => ({ id }));
-          if (accountRows.length > 0 && selectCall === (role === "employee" ? 4 : 3)) return reportRows;
-          if (selectCall === reportSelectCall || (role === "admin" && selectCall === 3)) return reportRows;
+          if (role === "admin" && accountRows.length > 0 && selectCall === 3) return reportRows;
+          if (selectCall === reportSelectCall) return reportRows;
           return [];
         },
       };
@@ -212,6 +213,71 @@ test("unassigned employees retain submitted reports but cannot comment", async (
     assert.equal(commentResponse.status, 403);
     assert.equal((await commentResponse.json()).message, "You are unassigned to this project.");
   });
+});
+
+test("admins can comment on reports in any project", async () => {
+  async function runAdminCommentTest(assignedProjectIds) {
+    let inserted = null;
+    let selectCalls = 0;
+    const db = {
+      select() {
+        const selectCall = ++selectCalls;
+        let table;
+        return {
+          from(value) { table = value; return this; },
+          innerJoin() { return this; },
+          leftJoin() { return this; },
+          where() { return this; },
+          async limit() {
+            if (selectCall === 1) {
+              return [{
+                id: 1,
+                name: "Admin User",
+                role: "admin",
+                punchId: "1234",
+                designation: "Administrator",
+                username: "admin",
+                projectId: assignedProjectIds[0] ? String(assignedProjectIds[0]) : null,
+                projectManagerProjectIds: [],
+              }];
+            }
+            return [{ id: 17, projectId: 3 }];
+          },
+          async orderBy() {
+            if (table === accountProjectAssignments) {
+              return assignedProjectIds.map((id) => ({ id }));
+            }
+            return [];
+          },
+        };
+      },
+      insert() {
+        return {
+          values(values) {
+            inserted = values;
+            return {
+              async returning() {
+                return [{ id: 9, ...values, createdAt: new Date("2026-12-14T10:00:00Z") }];
+              },
+            };
+          },
+        };
+      },
+    };
+
+    await withReportsApp(db, async (request) => {
+      const response = await request("/17/comments", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ body: "Admin comment." }),
+      });
+      assert.equal(response.status, 201);
+      assert.equal(inserted.authorId, 1);
+    });
+  }
+
+  await runAdminCommentTest([]);
+  await runAdminCommentTest([8]);
 });
 
 test("project members can post comments with full-name and designation attribution", async () => {

@@ -560,8 +560,10 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     ...(user.projectManagerProjectIds || []),
     user.projectId,
   ].filter(Boolean).map(String));
-  const canCommentOnSelectedReport = Boolean(isAdministrator
-    || (selectedReport && accessibleProjectIds.has(String(selectedReport.projectId))));
+  const canCommentOnSelectedReport = Boolean(
+    isAdministrator
+      || (selectedReport && accessibleProjectIds.has(String(selectedReport.projectId))),
+  );
   const projectColors = ["blue", "orange", "green", "purple"];
   const projectOptions = [
     { id: "all", name: isProjectManager || (!isAdministrator && isProjectMember) ? "All assigned projects" : "All projects" },
