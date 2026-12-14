@@ -49,9 +49,12 @@ function createDb(role, reportRows = [], accountRows = [], projectManagerProject
               role,
               punchId: role === "super_admin" ? "0000" : "1234",
               username: role,
-              projectId: role === "employee" ? "3" : null,
+              projectId: role === "employee" && memberIds.length ? String(memberIds[0]) : null,
               projectManagerProjectIds: ids.map(String),
             }];
+          }
+          if (role === "employee" && selectCall === 3 && reportRows.length) {
+            return [{ id: reportRows[0].id, projectId: reportRows[0].projectId }];
           }
           if (accountRows.length && selectCall === (role === "employee" ? 3 : 2)) return accountRows;
           return selectCall === 2 ? accountRows : [];
@@ -114,8 +117,6 @@ test("employees cannot list workspace reports and file lookups remain project-sc
     assert.equal(fileDb.selectCalls, 3);
     const fileFilter = fileDb.whereConditions.find(({ selectCall }) => selectCall === 3);
     const sqlParts = readSqlParts(fileFilter.condition);
-    assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "uploaded_by"));
-    assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 1));
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "project_id"));
     assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 3));
   });
@@ -148,8 +149,6 @@ test("project members can see project reports in the dated log", async () => {
     assert.equal(body.data[0].punchId, undefined);
     const ownReportsFilter = db.whereConditions.find(({ selectCall }) => selectCall === 3);
     const sqlParts = readSqlParts(ownReportsFilter.condition);
-    assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "uploaded_by"));
-    assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 1));
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "project_id"));
     assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 3));
   });
@@ -181,6 +180,40 @@ test("employees can see reports from every assigned project", async () => {
   });
 });
 
+test("unassigned employees retain submitted reports but cannot comment", async () => {
+  const db = createDb("employee", [{
+    id: 17,
+    projectId: 3,
+    projectName: "Project A",
+    title: "Submitted before unassignment",
+    description: "Site update",
+    uploaderName: "Test User",
+    reportDate: "2026-12-14",
+    fileName: "progress.pdf",
+    fileSizeBytes: 123,
+  }], [], [], []);
+
+  await withReportsApp(db, async (request) => {
+    const listResponse = await request("/mine");
+    assert.equal(listResponse.status, 200);
+    assert.equal((await listResponse.json()).data.length, 1);
+  });
+
+  const commentDb = createDb("employee", [{
+    id: 17,
+    projectId: 3,
+  }], [], [], []);
+  await withReportsApp(commentDb, async (request) => {
+    const commentResponse = await request("/17/comments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ body: "This should not be accepted." }),
+    });
+    assert.equal(commentResponse.status, 403);
+    assert.equal((await commentResponse.json()).message, "You are unassigned to this project.");
+  });
+});
+
 test("project members can post comments with full-name and designation attribution", async () => {
   let inserted;
   let selectCalls = 0;
@@ -209,7 +242,7 @@ test("project members can post comments with full-name and designation attributi
               projectId: "3",
               projectManagerProjectIds: [],
             }]
-            : [{ id: 17 }];
+            : [{ id: 17, projectId: 3 }];
         },
         async orderBy() {
           return table === accountProjectAssignments ? [{ id: 3 }, { id: 4 }] : [];

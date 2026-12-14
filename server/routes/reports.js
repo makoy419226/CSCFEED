@@ -348,12 +348,21 @@ function reportOwnerFilters(identity) {
     ...(identity.projectIds || [identity.projectId]),
     ...(identity.projectManagerProjectIds || []),
   ].filter(Boolean).map(Number))];
-  const visibleProjectReports = projectIds.length
+  const assignedProjectReports = projectIds.length
     ? inArray(reports.projectId, projectIds)
     : null;
-  return [visibleProjectReports
-    ? or(visibleProjectReports, eq(reports.uploadedBy, identity.id))
+  return [assignedProjectReports
+    ? or(assignedProjectReports, eq(reports.uploadedBy, identity.id))
     : eq(reports.uploadedBy, identity.id)];
+}
+
+function canCommentOnReport(identity, projectId) {
+  if (hasAdminAccess(identity.role)) return true;
+  const projectIds = [
+    ...(identity.projectIds || [identity.projectId]),
+    ...(identity.projectManagerProjectIds || []),
+  ].filter(Boolean).map((id) => String(id));
+  return new Set(projectIds).has(String(projectId));
 }
 
 export function createReportsRouter({ db, maxUploadBytes }) {
@@ -457,7 +466,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
 
   router.post("/:id/comments", validate(idParamsSchema, "params"), validate(reportCommentSchema), asyncRoute(async (req, res) => {
     const reportId = req.validated.params.id;
-    const [report] = await db.select({ id: reports.id })
+    const [report] = await db.select({ id: reports.id, projectId: reports.projectId })
       .from(reports)
       .where(and(
         eq(reports.id, reportId),
@@ -466,6 +475,9 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       ))
       .limit(1);
     if (!report) throw new HttpError(404, "Report not found.");
+    if (!canCommentOnReport(req.identity, report.projectId)) {
+      throw new HttpError(403, "You are unassigned to this project.");
+    }
 
     const [comment] = await db.insert(reportComments).values({
       reportId,

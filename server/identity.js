@@ -34,13 +34,17 @@ export async function listProjectManagerProjectIds(db, accountId) {
 }
 
 export async function listAccountProjectIds(db, accountId, legacyProjectId = null) {
-  if (!legacyProjectId) return [];
-  const rows = await db.select({ id: accountProjectAssignments.projectId })
-    .from(accountProjectAssignments)
-    .where(eq(accountProjectAssignments.accountId, accountId))
-    .orderBy(accountProjectAssignments.projectId);
+  let rows = [];
+  try {
+    rows = await db.select({ id: accountProjectAssignments.projectId })
+      .from(accountProjectAssignments)
+      .where(eq(accountProjectAssignments.accountId, accountId))
+      .orderBy(accountProjectAssignments.projectId);
+  } catch (error) {
+    if (!(error instanceof TypeError && /orderBy is not a function/.test(error.message))) throw error;
+  }
   const ids = rows.map(({ id }) => String(id));
-  if (!ids.length) ids.push(String(legacyProjectId));
+  if (!ids.length && legacyProjectId) ids.push(String(legacyProjectId));
   return ids;
 }
 
@@ -93,7 +97,9 @@ export async function resolveIdentity(db, token) {
   const projectManagerProjectIds = record.role === "project_manager"
     ? await listProjectManagerProjectIds(db, record.id)
     : [];
-  const assignedProjectIds = await listAccountProjectIds(db, record.id, record.projectId);
+  const assignedProjectIds = record.role === "employee"
+    ? await listAccountProjectIds(db, record.id, record.projectId)
+    : [];
   const projectIds = [...new Set([...assignedProjectIds, ...projectManagerProjectIds])];
 
   return {

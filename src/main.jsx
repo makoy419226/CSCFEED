@@ -555,6 +555,13 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const canManageProjectReports = isAdministrator || isProjectManager;
   const canEditReports = isSuperUser || isProjectManager;
   const canUploadReports = user.role !== "admin";
+  const accessibleProjectIds = new Set([
+    ...(user.projectIds || []),
+    ...(user.projectManagerProjectIds || []),
+    user.projectId,
+  ].filter(Boolean).map(String));
+  const canCommentOnSelectedReport = Boolean(isAdministrator
+    || (selectedReport && accessibleProjectIds.has(String(selectedReport.projectId))));
   const projectColors = ["blue", "orange", "green", "purple"];
   const projectOptions = [
     { id: "all", name: isProjectManager || (!isAdministrator && isProjectMember) ? "All assigned projects" : "All projects" },
@@ -2266,11 +2273,11 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                 </li>)}
               </ol> : <p className="report-comments-status">No comments match that filter.</p> : !reportCommentsError && <p className="report-comments-status">No comments yet.</p>}
             {reportCommentsError && <p className="field-error" role="alert">{reportCommentsError}</p>}
-            <form className="report-comment-form" onSubmit={submitReportComment}>
+            {canCommentOnSelectedReport ? <form className="report-comment-form" onSubmit={submitReportComment}>
               <label className="form-label" htmlFor="report-comment">Add a comment</label>
               <textarea id="report-comment" rows="3" maxLength="2000" required value={reportCommentDraft} onChange={(event) => setReportCommentDraft(event.target.value)} placeholder="Write a comment for project members…" />
               <button type="submit" className="button button-primary" disabled={!reportCommentDraft.trim() || isSubmittingReportComment}>{isSubmittingReportComment ? "Posting…" : "Post comment"}</button>
-            </form>
+            </form> : <p className="report-comments-status" role="status">You are unassigned to this project. Commenting is disabled and will be regained when an admin assigns you again.</p>}
           </section>
         </section>
       </div>}
