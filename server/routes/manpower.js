@@ -326,8 +326,10 @@ export function createManpowerRouter({ db }) {
 
       const existingAssignments = await tx.select({
         id: accountProjectAssignments.projectId,
+        name: projects.name,
       })
         .from(accountProjectAssignments)
+        .innerJoin(projects, eq(projects.id, accountProjectAssignments.projectId))
         .where(eq(accountProjectAssignments.accountId, target.id));
       const existingProjectIds = new Set(existingAssignments.map(({ id }) => Number(id)));
       const selectedProjects = projectIds.length
@@ -357,6 +359,31 @@ export function createManpowerRouter({ db }) {
       const assignedProjects = projectIds
         .map((projectId) => projectsById.get(projectId))
         .sort((left, right) => left.name.localeCompare(right.name));
+      const removedProjects = existingAssignments.filter(({ id }) => !projectIds.includes(Number(id)));
+      const addedProjects = assignedProjects.filter(({ id }) => !existingProjectIds.has(Number(id)));
+      let transferLog = null;
+      if (removedProjects.length || addedProjects.length) {
+        [transferLog] = await tx.insert(manpowerTransfers).values({
+          employeePunchId: target.punchId,
+          employeeName: target.fullName,
+          fromProjectName: removedProjects.length
+            ? removedProjects.map((project) => project.name || String(project.id)).join(", ")
+            : null,
+          toProjectName: addedProjects.length
+            ? addedProjects.map((project) => project.name || String(project.id)).join(", ")
+            : null,
+          transferredBy: req.identity.id,
+          transferredByName: req.identity.name,
+        }).returning({
+          id: manpowerTransfers.id,
+          employeePunchId: manpowerTransfers.employeePunchId,
+          employeeName: manpowerTransfers.employeeName,
+          fromProjectName: manpowerTransfers.fromProjectName,
+          toProjectName: manpowerTransfers.toProjectName,
+          transferredByName: manpowerTransfers.transferredByName,
+          transferredAt: manpowerTransfers.transferredAt,
+        });
+      }
       const primaryProjectId = assignedProjects[0]?.id ?? null;
       await tx.update(accounts)
         .set({ projectId: primaryProjectId })
@@ -367,10 +394,14 @@ export function createManpowerRouter({ db }) {
         projectId: primaryProjectId,
         projectName: assignedProjects[0]?.name || null,
         employeeProjects: assignedProjects,
+        transferLog,
       };
     });
 
-    return res.json({ success: true, data: toPerson(result) });
+    return res.json({
+      success: true,
+      data: { ...toPerson(result), transferLog: result.transferLog || null },
+    });
   }));
 
   router.patch("/:punchId/project-manager", requireAdmin, validate(punchIdParamsSchema, "params"), validate(projectManagerAssignmentSchema), asyncRoute(async (req, res) => {

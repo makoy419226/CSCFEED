@@ -48,6 +48,109 @@ function formatInputDate(date) {
 
 const today = formatInputDate(new Date());
 
+function getPersonAssignedProjects(person) {
+  return person.isProjectManager
+    ? person.projectManagerProjects || []
+    : person.employeeProjects || [];
+}
+
+function getPersonProjectIds(person) {
+  const projectIds = getPersonAssignedProjects(person).map((project) => String(project.id));
+  if (!person.isProjectManager && !projectIds.length && person.projectId) projectIds.push(String(person.projectId));
+  return projectIds;
+}
+
+function getAssignmentProjectOptions(projects, assignedProjects = []) {
+  return [
+    ...projects.map((project) => ({ ...project, active: true })),
+    ...assignedProjects
+      .filter((assigned) => !projects.some((project) => String(project.id) === String(assigned.id)))
+      .map((assigned) => ({ ...assigned, active: false })),
+  ];
+}
+
+function ProjectAssignmentPicker({ options, selectedProjectIds, onChange, active = true }) {
+  const activeProjectIds = options.filter((project) => project.active !== false).map((project) => String(project.id));
+  const allActiveSelected = activeProjectIds.length > 0
+    && activeProjectIds.every((projectId) => selectedProjectIds.includes(projectId));
+  const toggleAll = () => {
+    if (allActiveSelected) {
+      onChange(selectedProjectIds.filter((projectId) => !activeProjectIds.includes(projectId)));
+    } else {
+      onChange([...new Set([...selectedProjectIds, ...activeProjectIds])]);
+    }
+  };
+  const clearAll = () => onChange([]);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const handleProjectSelectionShortcut = (event) => {
+      const selectAllShortcut = (event.ctrlKey || event.metaKey)
+        && !event.altKey
+        && !event.shiftKey
+        && event.key.toLowerCase() === "a";
+      const clearShortcut = event.key === "Escape"
+        && !event.ctrlKey
+        && !event.metaKey
+        && !event.altKey
+        && !event.shiftKey;
+      if (!selectAllShortcut && !clearShortcut) return;
+      const target = event.target;
+      if (target instanceof HTMLElement
+        && (target.isContentEditable || target.closest('input:not([type="checkbox"]):not([type="radio"]), textarea, select, [role="textbox"]'))) {
+        return;
+      }
+      event.preventDefault();
+      if (clearShortcut) clearAll();
+      else toggleAll();
+    };
+
+    window.addEventListener("keydown", handleProjectSelectionShortcut);
+    return () => window.removeEventListener("keydown", handleProjectSelectionShortcut);
+  }, [active, allActiveSelected, activeProjectIds.join(","), onChange, selectedProjectIds]);
+
+  return <>
+    <div className="project-assignment-selection-toolbar">
+      <span>{selectedProjectIds.length} selected</span>
+      <span className="selection-shortcut-hint">Ctrl+A / ⌘A selects all · Esc clears</span>
+      <button
+        type="button"
+        className="button button-secondary"
+        disabled={!activeProjectIds.length && !selectedProjectIds.length}
+        title="Double-click to clear project selections"
+        onClick={toggleAll}
+        onDoubleClick={(event) => {
+          event.preventDefault();
+          clearAll();
+        }}
+      >{allActiveSelected ? "Deselect all" : `Select all ${activeProjectIds.length}`}</button>
+      <button type="button" className="button button-secondary" disabled={!selectedProjectIds.length} onClick={clearAll}>Clear</button>
+    </div>
+    {options.length ? <div className="manager-project-options">
+      {options.map((project) => {
+        const projectId = String(project.id);
+        const selected = selectedProjectIds.includes(projectId);
+        const projectActive = project.active !== false;
+        return <label className={`manager-project-option ${!projectActive ? "manager-project-option-disabled" : ""}`} key={projectId}>
+          <input
+            type="checkbox"
+            checked={selected}
+            disabled={!projectActive && !selected}
+            onChange={(event) => onChange(event.target.checked
+              ? [...new Set([...selectedProjectIds, projectId])]
+              : selectedProjectIds.filter((id) => id !== projectId))}
+            onDoubleClick={(event) => {
+              event.preventDefault();
+              clearAll();
+            }}
+          />
+          <span>{project.name}{!projectActive ? " (inactive)" : ""}</span>
+        </label>;
+      })}
+    </div> : <span className="field-hint">There are no active projects.</span>}
+  </>;
+}
+
 function formatDate(value) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(`${value}T12:00:00`));
 }
@@ -460,14 +563,16 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [selectedManpowerPunchIds, setSelectedManpowerPunchIds] = useState([]);
   const [isDeletingManpowerSelection, setIsDeletingManpowerSelection] = useState(false);
   const [isBulkTransferOpen, setIsBulkTransferOpen] = useState(false);
-  const [bulkTransferProjectId, setBulkTransferProjectId] = useState("");
+  const [bulkTransferProjectIds, setBulkTransferProjectIds] = useState([]);
+  const [bulkTransferMode, setBulkTransferMode] = useState("replace");
   const [bulkTransferError, setBulkTransferError] = useState("");
   const [isBulkTransferringManpower, setIsBulkTransferringManpower] = useState(false);
   const [updatingProjectManagerAccessPunchId, setUpdatingProjectManagerAccessPunchId] = useState(null);
   const [deletingManpowerPunchId, setDeletingManpowerPunchId] = useState(null);
   const [transferringManpowerPunchId, setTransferringManpowerPunchId] = useState(null);
   const [transferPerson, setTransferPerson] = useState(null);
-  const [transferProjectId, setTransferProjectId] = useState("");
+  const [transferProjectIds, setTransferProjectIds] = useState([]);
+  const [transferProjectMode, setTransferProjectMode] = useState("replace");
   const [transferProjectError, setTransferProjectError] = useState("");
   const [projectManagerPerson, setProjectManagerPerson] = useState(null);
   const [projectManagerProjectId, setProjectManagerProjectId] = useState("");
@@ -1590,26 +1695,44 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const openProjectTransfer = (person) => {
     if (!isAdministrator) return;
     setTransferPerson(person);
-    setTransferProjectId(person.projectId || "");
+    setTransferProjectIds(getPersonProjectIds(person));
+    setTransferProjectMode("replace");
     setTransferProjectError("");
   };
 
   const transferManpower = async (event) => {
     event.preventDefault();
     if (!isAdministrator || !transferPerson || transferringManpowerPunchId) return;
-    const projectId = transferProjectId ? Number(transferProjectId) : null;
+    const projectIds = [...new Set(transferProjectIds.map(Number))];
+    const currentProjectIds = getPersonProjectIds(transferPerson).map(Number);
+    const nextProjectIds = transferProjectMode === "add"
+      ? [...new Set([...currentProjectIds, ...projectIds])]
+      : projectIds;
+    if (currentProjectIds.length === nextProjectIds.length
+      && currentProjectIds.every((projectId) => nextProjectIds.includes(projectId))) {
+      setTransferProjectError("No project assignment changes to apply.");
+      return;
+    }
     setTransferringManpowerPunchId(transferPerson.punchId);
     setTransferProjectError("");
     try {
-      const result = await apiRequest(`/api/manpower/${encodeURIComponent(transferPerson.punchId)}/project`, {
-        method: "PATCH",
-        body: { projectId },
+      const assignmentPath = transferPerson.isProjectManager ? "project-manager-assignments" : "project-assignments";
+      const result = await apiRequest(`/api/manpower/${encodeURIComponent(transferPerson.punchId)}/${assignmentPath}`, {
+        method: "PUT",
+        body: { projectIds: nextProjectIds },
       });
+      if (transferPerson.isProjectManager) {
+        syncProjectManagerAssignments(
+          result.data,
+          transferPerson.projectManagerProjects || [],
+          result.data.projectManagerProjects || [],
+        );
+      }
       setManpower((items) => items.map((person) => person.punchId === result.data.punchId
         ? { ...person, ...result.data }
         : person));
       if (result.data.transferLog) setManpowerTransferLog((items) => [result.data.transferLog, ...items].slice(0, 100));
-      setNotice(`${result.data.name} ${result.data.projectName ? `transferred to ${result.data.projectName}` : "removed from project assignment"}.`);
+      setNotice(`${result.data.name}'s project assignments updated.`);
       setTransferPerson(null);
     } catch (error) {
       setTransferProjectError(error instanceof Error ? error.message : "Unable to transfer this employee.");
@@ -1621,7 +1744,8 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
   const openBulkProjectTransfer = () => {
     if (!isAdministrator || !selectedManpowerPunchIds.length || isBulkTransferringManpower || transferringManpowerPunchId) return;
-    setBulkTransferProjectId("");
+    setBulkTransferProjectIds([]);
+    setBulkTransferMode("replace");
     setBulkTransferError("");
     setIsBulkTransferOpen(true);
   };
@@ -1632,11 +1756,24 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     const selectedPeople = manpower.filter((person) => selectedManpowerPunchIds.includes(person.punchId));
     if (!selectedPeople.length) return;
 
-    const projectId = bulkTransferProjectId ? Number(bulkTransferProjectId) : null;
-    const unchangedPeople = selectedPeople.filter((person) => String(person.projectId || "") === String(projectId || ""));
-    const peopleToTransfer = selectedPeople.filter((person) => !unchangedPeople.includes(person));
-    if (!peopleToTransfer.length) {
-      setNotice("All selected accounts already have that project assignment.");
+    const selectedProjectIds = [...new Set(bulkTransferProjectIds.map(Number))];
+    if (bulkTransferMode === "replace" && selectedProjectIds.length === 0
+      && !window.confirm(`Remove all project assignments from ${selectedPeople.length} selected account${selectedPeople.length === 1 ? "" : "s"}?`)) {
+      return;
+    }
+    const accountsToUpdate = selectedPeople.map((person) => {
+      const currentProjectIds = getPersonProjectIds(person).map(Number);
+      const projectIds = bulkTransferMode === "add"
+        ? [...new Set([...currentProjectIds, ...selectedProjectIds])]
+        : selectedProjectIds;
+      const unchanged = currentProjectIds.length === projectIds.length
+        && currentProjectIds.every((projectId) => projectIds.includes(projectId));
+      return { person, projectIds, unchanged };
+    });
+    const unchangedPeople = accountsToUpdate.filter(({ unchanged }) => unchanged).map(({ person }) => person);
+    const peopleToUpdate = accountsToUpdate.filter(({ unchanged }) => !unchanged);
+    if (!peopleToUpdate.length) {
+      setNotice("The selected accounts already have those project assignments.");
       setSelectedManpowerPunchIds([]);
       setIsBulkTransferOpen(false);
       return;
@@ -1644,29 +1781,37 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
     setIsBulkTransferringManpower(true);
     setBulkTransferError("");
-    const transferredPeople = [];
+    const updatedPeople = [];
     const failures = [];
     try {
-      for (const person of peopleToTransfer) {
+      for (const { person, projectIds } of peopleToUpdate) {
         try {
-          const result = await apiRequest(`/api/manpower/${encodeURIComponent(person.punchId)}/project`, {
-            method: "PATCH",
-            body: { projectId },
+          const assignmentPath = person.isProjectManager ? "project-manager-assignments" : "project-assignments";
+          const result = await apiRequest(`/api/manpower/${encodeURIComponent(person.punchId)}/${assignmentPath}`, {
+            method: "PUT",
+            body: { projectIds },
           });
-          transferredPeople.push(result.data);
+          if (person.isProjectManager) {
+            syncProjectManagerAssignments(
+              result.data,
+              person.projectManagerProjects || [],
+              result.data.projectManagerProjects || [],
+            );
+          }
+          updatedPeople.push(result.data);
         } catch (error) {
-          failures.push(`${person.name} (${person.punchId}): ${error instanceof Error ? error.message : "Unable to transfer this account."}`);
+          failures.push(`${person.name} (${person.punchId}): ${error instanceof Error ? error.message : "Unable to update this account."}`);
         }
       }
 
       const handledPunchIds = new Set([
         ...unchangedPeople.map((person) => person.punchId),
-        ...transferredPeople.map((person) => person.punchId),
+        ...updatedPeople.map((person) => person.punchId),
       ]);
-      if (transferredPeople.length) {
-        const newLogEntries = transferredPeople.map((person) => person.transferLog).filter(Boolean);
+      if (updatedPeople.length) {
+        const newLogEntries = updatedPeople.map((person) => person.transferLog).filter(Boolean);
         if (newLogEntries.length) setManpowerTransferLog((items) => [...newLogEntries.reverse(), ...items].slice(0, 100));
-        const transferredByPunchId = new Map(transferredPeople.map((person) => [person.punchId, person]));
+        const transferredByPunchId = new Map(updatedPeople.map((person) => [person.punchId, person]));
         setManpower((items) => items.map((person) => {
           const updated = transferredByPunchId.get(person.punchId);
           return updated
@@ -1677,10 +1822,10 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       setSelectedManpowerPunchIds((ids) => ids.filter((id) => !handledPunchIds.has(id)));
       if (!failures.length) setIsBulkTransferOpen(false);
 
-      const destinationName = projects.find((project) => String(project.id) === String(projectId))?.name || "Unassigned";
-      const summary = `${transferredPeople.length} account${transferredPeople.length === 1 ? "" : "s"} transferred to ${destinationName}.`;
-      setNotice(failures.length ? `${summary} ${failures.length} failed; review the details in the transfer dialog.` : summary);
-      setBulkTransferError(failures.length ? `${failures.length} transfer${failures.length === 1 ? "" : "s"} failed: ${failures.join(" ")}` : "");
+      const modeLabel = bulkTransferMode === "add" ? "updated" : "reassigned";
+      const summary = `${updatedPeople.length} account${updatedPeople.length === 1 ? "" : "s"} ${modeLabel}; ${selectedProjectIds.length} project${selectedProjectIds.length === 1 ? "" : "s"} selected.`;
+      setNotice(failures.length ? `${summary} ${failures.length} failed; review the details in the assignment dialog.` : summary);
+      setBulkTransferError(failures.length ? `${failures.length} assignment${failures.length === 1 ? "" : "s"} failed: ${failures.join(" ")}` : "");
     } finally {
       setIsBulkTransferringManpower(false);
     }
@@ -2393,31 +2538,15 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             {isAdministrator && (!editingManpower || !editingManpower.isProjectManager) && <fieldset className="manager-project-selection" disabled={Boolean(editingManpower && !editingManpower.active)}>
               <legend>Assigned projects</legend>
               <p>Choose every active project this employee can access.</p>
-              {projects.length || editingManpower?.employeeProjects?.length ? <div className="manager-project-options">
-                {[...projects.map((project) => ({ ...project, active: true })), ...(editingManpower?.employeeProjects || [])
-                  .filter((assigned) => !projects.some((project) => project.id === assigned.id))
-                  .map((assigned) => ({ ...assigned, active: false }))].map((project) => {
-                    const selected = manpowerForm.projectAssignmentIds.includes(project.id);
-                    return <label className={`manager-project-option ${!project.active ? "manager-project-option-disabled" : ""}`} key={project.id}>
-                      <input
-                        type="checkbox"
-                        checked={selected}
-                        disabled={!project.active && !selected}
-                        onChange={(event) => {
-                          const checked = event.target.checked;
-                          setManpowerFormError("");
-                          setManpowerForm((current) => {
-                            const selectedIds = new Set(current.projectAssignmentIds);
-                            if (checked) selectedIds.add(project.id);
-                            else selectedIds.delete(project.id);
-                            return { ...current, projectAssignmentIds: [...selectedIds] };
-                          });
-                        }}
-                      />
-                      <span>{project.name}{!project.active ? " (inactive)" : ""}</span>
-                    </label>;
-                  })}
-              </div> : <span className="field-hint">There are no active projects.</span>}
+              <ProjectAssignmentPicker
+                options={getAssignmentProjectOptions(projects, editingManpower?.employeeProjects)}
+                selectedProjectIds={manpowerForm.projectAssignmentIds}
+                active={!editingManpower || editingManpower.active}
+                onChange={(projectAssignmentIds) => {
+                  setManpowerFormError("");
+                  setManpowerForm((current) => ({ ...current, projectAssignmentIds }));
+                }}
+              />
               {editingManpower && !editingManpower.active && <span className="field-hint">Reactivate this account before assigning projects.</span>}
             </fieldset>}
             {editingManpower && isAdministrator && editingManpower.isProjectManager && <fieldset className="manager-project-selection" disabled={!editingManpower.active}>
@@ -2478,25 +2607,35 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           <div className="modal-heading">
             <div>
               <span className="modal-icon"><ArrowRightLeft size={19} /></span>
-              <div><h2 id="project-transfer-title">Transfer employee to project</h2><p>{transferPerson.name} · Punch ID {transferPerson.punchId}</p></div>
+              <div><h2 id="project-transfer-title">Update project assignments</h2><p>{transferPerson.name} · Punch ID {transferPerson.punchId}</p></div>
             </div>
             <button className="icon-button" aria-label="Close project transfer" disabled={Boolean(transferringManpowerPunchId)} onClick={() => setTransferPerson(null)}><X size={19} /></button>
           </div>
           <form onSubmit={transferManpower}>
-            <label className="form-label">Project
-              <select autoFocus value={transferProjectId} onChange={(event) => { setTransferProjectId(event.target.value); setTransferProjectError(""); }}>
-                <option value="">Unassigned</option>
-                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </select>
-            </label>
-            <p className="field-hint">Administrators can change employee project assignments.</p>
+            <fieldset className="project-assignment-mode">
+              <legend>Assignment action</legend>
+              <label><input type="radio" name="single-project-assignment-mode" checked={transferProjectMode === "replace"} onChange={() => setTransferProjectMode("replace")} /> Replace current assignments</label>
+              <label><input type="radio" name="single-project-assignment-mode" checked={transferProjectMode === "add"} onChange={() => setTransferProjectMode("add")} /> Add projects and keep current assignments</label>
+            </fieldset>
+            <fieldset className="manager-project-selection">
+              <legend>Projects</legend>
+              <ProjectAssignmentPicker
+                options={getAssignmentProjectOptions(projects, getPersonAssignedProjects(transferPerson))}
+                selectedProjectIds={transferProjectIds}
+                onChange={(projectIds) => {
+                  setTransferProjectIds(projectIds);
+                  setTransferProjectError("");
+                }}
+              />
+            </fieldset>
+            <p className="field-hint">Report history is unchanged. Employee assignment changes are recorded in the transfer log.</p>
             {transferProjectError && <p className="field-error" role="alert">{transferProjectError}</p>}
             <div className="modal-footer">
               <span><ShieldCheck size={15} /> Project assignments do not change report history</span>
               <div>
                 <button type="button" className="button button-secondary" disabled={Boolean(transferringManpowerPunchId)} onClick={() => setTransferPerson(null)}>Cancel</button>
-                <button type="submit" className="button button-primary" disabled={Boolean(transferringManpowerPunchId) || String(transferPerson.projectId || "") === transferProjectId}>
-                  <ArrowRightLeft size={16} /> {transferringManpowerPunchId ? "Transferring…" : "Transfer to project"}
+                <button type="submit" className="button button-primary" disabled={Boolean(transferringManpowerPunchId)}>
+                  <ArrowRightLeft size={16} /> {transferringManpowerPunchId ? "Updating…" : "Save assignments"}
                 </button>
               </div>
             </div>
@@ -2507,26 +2646,37 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         <section className="upload-modal project-modal" role="dialog" aria-modal="true" aria-labelledby="bulk-project-transfer-title">
           <div className="modal-heading">
             <div>
-              <span className="modal-icon"><ArrowRightLeft size={19} /></span>
-              <div><h2 id="bulk-project-transfer-title">Transfer selected accounts</h2><p>{selectedManpowerPunchIds.length} manpower account{selectedManpowerPunchIds.length === 1 ? "" : "s"} selected</p></div>
+              <span className="modal-icon"><FolderKanban size={19} /></span>
+              <div><h2 id="bulk-project-transfer-title">Assign projects to selected accounts</h2><p>{selectedManpowerPunchIds.length} manpower account{selectedManpowerPunchIds.length === 1 ? "" : "s"} selected</p></div>
             </div>
             <button className="icon-button" aria-label="Close bulk project transfer" disabled={isBulkTransferringManpower} onClick={() => setIsBulkTransferOpen(false)}><X size={19} /></button>
           </div>
           <form onSubmit={transferSelectedManpower}>
-            <label className="form-label">Destination project
-              <select autoFocus value={bulkTransferProjectId} onChange={(event) => { setBulkTransferProjectId(event.target.value); setBulkTransferError(""); }}>
-                <option value="">Unassigned</option>
-                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </select>
-            </label>
-            <p className="field-hint">Administrators can change project assignments. Existing report history is unchanged.</p>
+            <fieldset className="project-assignment-mode">
+              <legend>Assignment action</legend>
+              <label><input type="radio" name="bulk-project-assignment-mode" checked={bulkTransferMode === "replace"} onChange={() => setBulkTransferMode("replace")} /> Replace current assignments</label>
+              <label><input type="radio" name="bulk-project-assignment-mode" checked={bulkTransferMode === "add"} onChange={() => setBulkTransferMode("add")} /> Add projects and keep current assignments</label>
+            </fieldset>
+            <fieldset className="manager-project-selection">
+              <legend>Projects to assign</legend>
+              <p>The chosen project set applies to every selected account.</p>
+              <ProjectAssignmentPicker
+                options={getAssignmentProjectOptions(projects)}
+                selectedProjectIds={bulkTransferProjectIds}
+                onChange={(projectIds) => {
+                  setBulkTransferProjectIds(projectIds);
+                  setBulkTransferError("");
+                }}
+              />
+            </fieldset>
+            <p className="field-hint">Existing report history is unchanged. Employee assignment changes are recorded in the transfer log.</p>
             {bulkTransferError && <p className="field-error" role="alert">{bulkTransferError}</p>}
             <div className="modal-footer">
-              <span><ShieldCheck size={15} /> Each selected account is updated individually</span>
+              <span><ShieldCheck size={15} /> Same project changes apply to each account</span>
               <div>
                 <button type="button" className="button button-secondary" disabled={isBulkTransferringManpower} onClick={() => setIsBulkTransferOpen(false)}>Cancel</button>
                 <button type="submit" className="button button-primary" disabled={isBulkTransferringManpower || !selectedManpowerPunchIds.length}>
-                  <ArrowRightLeft size={16} /> {isBulkTransferringManpower ? "Transferring…" : "Transfer selected"}
+                  <FolderKanban size={16} /> {isBulkTransferringManpower ? "Updating…" : "Update selected accounts"}
                 </button>
               </div>
             </div>
@@ -3107,7 +3257,7 @@ function ManpowerPage({
         </button>
         <button type="button" className="button button-secondary" disabled={!selectedPunchIds.length || isDeletingSelection || isBulkTransferring} onClick={onClearSelection}>Clear selection</button>
         {canTransferProjects && <button type="button" className="button button-secondary" disabled={!selectedPunchIds.length || isDeletingSelection || isBulkTransferring || Boolean(transferringManpowerPunchId)} onClick={onBulkTransfer}>
-          <ArrowRightLeft size={15} />{isBulkTransferring ? "Transferring…" : "Transfer selected"}
+          <FolderKanban size={15} />{isBulkTransferring ? "Updating…" : "Assign projects"}
         </button>}
         {canDeleteAccounts && <button type="button" className="button button-danger" disabled={!selectedPunchIds.length || isDeletingSelection || isBulkTransferring || Boolean(deletingManpowerPunchId)} onClick={onBulkDelete}>
           <Trash2 size={15} />{isDeletingSelection ? "Deleting…" : "Delete selected"}
@@ -3199,11 +3349,11 @@ function ManpowerPage({
                 {canTransferProjects && <button
                   type="button"
                   className="button button-secondary manpower-transfer-button"
-                  aria-label={`Transfer ${person.name} to a project`}
-                  title="Transfer to project"
+                  aria-label={`Assign projects to ${person.name}`}
+                  title="Update project assignments"
                   disabled={transferringManpowerPunchId !== null || isDeletingSelection || isBulkTransferring}
                   onClick={() => onTransferPerson(person)}
-                ><ArrowRightLeft size={14} /> Transfer</button>}
+                ><ArrowRightLeft size={14} /> Projects</button>}
                 {canEditAccounts && <button className="download-button" aria-label={`Edit ${person.name}`} title="Edit account" onClick={() => onEdit(person)}><Pencil size={15} /></button>}
                 {canManageAdminRoles && <button
                   type="button"

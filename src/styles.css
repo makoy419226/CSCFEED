@@ -331,6 +331,14 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .manager-project-selection { display: grid; gap: 8px; margin: 0; padding: 12px; border: 1px solid #e1e6ed; border-radius: 7px; }
 .manager-project-selection legend { padding: 0 4px; color: #536176; font-size: 11px; font-weight: 600; }
 .manager-project-selection > p { margin: 0; color: #78869a; font-size: 10px; line-height: 1.45; }
+.project-assignment-selection-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: #78859a; font-size: 10px; }
+.project-assignment-selection-toolbar > span:first-child { margin-right: auto; font-weight: 600; }
+.project-assignment-selection-toolbar .selection-shortcut-hint { color: #8a96a7; font-size: 9px; }
+.project-assignment-selection-toolbar .button { min-height: 28px; padding: 0 8px; font-size: 9px; }
+.project-assignment-mode { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid #e1e6ed; border-radius: 7px; }
+.project-assignment-mode legend { padding: 0 4px; color: #536176; font-size: 11px; font-weight: 600; }
+.project-assignment-mode label { display: flex; align-items: center; gap: 8px; color: #536176; font-size: 10px; }
+.project-assignment-mode input { width: 14px; height: 14px; margin: 0; accent-color: var(--brand-action); }
 .manager-project-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-height: 190px; overflow-y: auto; }
 .manager-project-option { display: flex; min-height: 34px; align-items: center; gap: 7px; padding: 6px 8px; border: 1px solid #e7ebf0; border-radius: 5px; color: #536176; font-size: 10px; }
 .manager-project-option input { width: 14px; height: 14px; margin: 0; accent-color: var(--brand-action); }

@@ -131,6 +131,7 @@ function createProjectTransferDb({ target, destination = null, currentManager = 
       let table;
       const query = {
         from(value) { table = value; return this; },
+        innerJoin() { return this; },
         where() { return this; },
         async for() {
           if (table === accounts) return target ? [target] : [];
@@ -212,6 +213,7 @@ function createEmployeeProjectAssignmentsDb({ target, projectRows, existingAssig
       let table;
       const query = {
         from(value) { table = value; return this; },
+        innerJoin() { return this; },
         where() { return this; },
         orderBy() { return this; },
         async for() {
@@ -232,7 +234,14 @@ function createEmployeeProjectAssignmentsDb({ target, projectRows, existingAssig
     },
     insert(table) {
       return {
-        async values(values) { writes.push({ operation: "insert", table, values }); },
+        values(values) {
+          writes.push({ operation: "insert", table, values });
+          return {
+            async returning() {
+              return [{ id: 1, ...values, transferredAt: new Date("2026-12-14T10:00:00Z") }];
+            },
+          };
+        },
       };
     },
     update(table) {
@@ -858,6 +867,7 @@ test("the Super User can assign an employee to multiple projects", async () => {
     ]);
     assert.equal(body.data.projectId, "6");
     assert.equal(body.data.projectName, "Project A");
+    assert.equal(body.data.transferLog.toProjectName, "Project A, Project B");
   });
 
   assert.deepEqual(db.writes, [
@@ -869,6 +879,18 @@ test("the Super User can assign an employee to multiple projects", async () => {
         { accountId: target.id, projectId: 5 },
         { accountId: target.id, projectId: 6 },
       ],
+    },
+    {
+      operation: "insert",
+      table: manpowerTransfers,
+      values: {
+        employeePunchId: target.punchId,
+        employeeName: target.fullName,
+        fromProjectName: null,
+        toProjectName: "Project A, Project B",
+        transferredBy: 1,
+        transferredByName: "Super User",
+      },
     },
     { operation: "update", table: accounts, values: { projectId: 6 } },
   ]);
