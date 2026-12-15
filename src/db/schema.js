@@ -113,6 +113,29 @@ export const reportComments = cscfeed.table("report_comments", {
   index("report_comments_report_created_idx").on(table.reportId, table.createdAt),
 ]);
 
+export const reportCommentNotifications = cscfeed.table("report_comment_notifications", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  notificationType: text("notification_type").notNull().default("comment"),
+  accountId: bigint("account_id", { mode: "number" })
+    .notNull()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  reportId: bigint("report_id", { mode: "number" })
+    .notNull()
+    .references(() => reports.id, { onDelete: "cascade" }),
+  commentId: bigint("comment_id", { mode: "number" })
+    .references(() => reportComments.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("report_comment_notifications_account_comment_unique")
+    .on(table.accountId, table.commentId)
+    .where(sql`${table.commentId} IS NOT NULL`),
+  uniqueIndex("report_comment_notifications_account_report_unique")
+    .on(table.accountId, table.reportId)
+    .where(sql`${table.notificationType} = 'report'`),
+  index("report_comment_notifications_account_created_idx").on(table.accountId, table.createdAt),
+]);
+
 export const manpowerTransfers = cscfeed.table("manpower_transfers", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
   employeePunchId: text("employee_punch_id").notNull(),

@@ -15,8 +15,9 @@ import {
   isNull,
   lte,
   or,
+  sql,
 } from "drizzle-orm";
-import { accounts, projects, reportComments, reportFiles, reports } from "../../src/db/schema.js";
+import { accounts, projects, reportCommentNotifications, reportComments, reportFiles, reports } from "../../src/db/schema.js";
 import { asyncRoute, HttpError } from "../errors.js";
 import {
   canManageProjectReports,
@@ -29,7 +30,6 @@ import {
   requireSuperUser,
 } from "../identity.js";
 import { assertReportTransition } from "../domain/report-workflow.js";
-import { notifyReportCreated } from "../notifications/email.js";
 import {
   commitUpload,
   formatFileSize,
@@ -89,7 +89,7 @@ function toReport(row, attachments = []) {
 function createReportPdf(report, attachments) {
   return new Promise((resolve, reject) => {
     const recordedAt = report.createdAt
-      ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "medium", hour12: true }).format(new Date(report.createdAt))
+      ? new Intl.DateTimeFormat("en-US", { timeStyle: "medium", hour12: true }).format(new Date(report.createdAt))
       : "Time unavailable";
     const document = new PDFDocument({
       size: "A4",
@@ -371,9 +371,112 @@ function canCommentOnReport(identity, projectId) {
   return new Set(projectIds).has(String(projectId));
 }
 
+async function createProjectNotifications(database, { projectId, excludedAccountId, reportId, commentId = null, notificationType }) {
+  const recipientResult = await database.execute(sql`
+    SELECT DISTINCT account.id
+      FROM cscfeed.accounts AS account
+      LEFT JOIN cscfeed.account_project_assignments AS assignment
+        ON assignment.account_id = account.id
+      LEFT JOIN cscfeed.projects AS project
+        ON project.id = ${projectId}
+     WHERE account.active = true
+       AND account.id <> ${excludedAccountId}
+       AND (
+         account.account_role IN ('admin', 'super_admin')
+         OR project.manager_id = account.id
+         OR assignment.project_id = ${projectId}
+       )
+  `);
+  const recipientIds = recipientResult.rows
+    .map((row) => Number(row.id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  if (!recipientIds.length) return;
+
+  await database.insert(reportCommentNotifications).values(recipientIds.map((accountId) => ({
+    accountId,
+    reportId,
+    commentId,
+    notificationType,
+  })));
+}
+
 export function createReportsRouter({ db, maxUploadBytes }) {
   const router = express.Router();
   router.use(requireIdentity(db));
+
+  router.get("/notifications", asyncRoute(async (req, res) => {
+    const rows = await db.select({
+      id: reportCommentNotifications.id,
+      notificationType: reportCommentNotifications.notificationType,
+      reportId: reportCommentNotifications.reportId,
+      commentId: reportCommentNotifications.commentId,
+      createdAt: reportCommentNotifications.createdAt,
+      readAt: reportCommentNotifications.readAt,
+      reportTitle: reports.title,
+      projectId: reports.projectId,
+      projectName: projects.name,
+      reportDate: reports.reportDate,
+      authorName: reportComments.authorName,
+      authorDesignation: reportComments.authorDesignation,
+      body: reportComments.body,
+      commentCreatedAt: reportComments.createdAt,
+      uploaderName: reports.uploaderName,
+      reportDescription: reports.description,
+    })
+      .from(reportCommentNotifications)
+      .leftJoin(reportComments, eq(reportComments.id, reportCommentNotifications.commentId))
+      .innerJoin(reports, eq(reports.id, reportCommentNotifications.reportId))
+      .innerJoin(projects, eq(projects.id, reports.projectId))
+      .where(and(
+        eq(reportCommentNotifications.accountId, req.identity.id),
+        isNull(reports.archivedAt),
+        eq(projects.active, true),
+      ))
+      .orderBy(desc(reportCommentNotifications.createdAt), desc(reportCommentNotifications.id))
+      .limit(100);
+    return res.json({
+      success: true,
+      data: rows.map((row) => ({
+        id: String(row.id),
+        notificationType: row.notificationType,
+        reportId: String(row.reportId),
+        commentId: row.commentId === null ? null : String(row.commentId),
+        projectId: String(row.projectId),
+        projectName: row.projectName,
+        reportTitle: row.reportTitle,
+        reportDate: row.reportDate,
+        authorName: row.authorName || row.uploaderName,
+        authorDesignation: row.authorDesignation,
+        body: row.body || row.reportDescription,
+        createdAt: row.commentCreatedAt || row.createdAt,
+        readAt: row.readAt,
+      })),
+    });
+  }));
+
+  router.patch("/notifications/read-all", asyncRoute(async (req, res) => {
+    await db.update(reportCommentNotifications)
+      .set({ readAt: new Date() })
+      .where(and(
+        eq(reportCommentNotifications.accountId, req.identity.id),
+        isNull(reportCommentNotifications.readAt),
+      ));
+    return res.json({ success: true, data: { updated: true } });
+  }));
+
+  router.patch("/notifications/:id/read", validate(idParamsSchema, "params"), asyncRoute(async (req, res) => {
+    const [updated] = await db.update(reportCommentNotifications)
+      .set({ readAt: new Date() })
+      .where(and(
+        eq(reportCommentNotifications.id, req.validated.params.id),
+        eq(reportCommentNotifications.accountId, req.identity.id),
+      ))
+      .returning({ id: reportCommentNotifications.id });
+    return res.json({
+      success: true,
+      data: { id: updated ? String(updated.id) : null },
+    });
+  }));
 
   router.delete("/selected", requireSuperUser, validate(reportBulkDeleteSchema), asyncRoute(async (req, res) => {
     const reportIds = req.validated.body.ids;
@@ -485,19 +588,32 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       throw new HttpError(403, "You are unassigned to this project.");
     }
 
-    const [comment] = await db.insert(reportComments).values({
-      reportId,
-      authorId: req.identity.id,
-      authorName: req.identity.name,
-      authorDesignation: req.identity.designation || "",
-      body: req.validated.body.body,
-    }).returning({
-      id: reportComments.id,
-      authorName: reportComments.authorName,
-      authorDesignation: reportComments.authorDesignation,
-      body: reportComments.body,
-      createdAt: reportComments.createdAt,
-    });
+    const createComment = async (database) => {
+      const [comment] = await database.insert(reportComments).values({
+        reportId,
+        authorId: req.identity.id,
+        authorName: req.identity.name,
+        authorDesignation: req.identity.designation || "",
+        body: req.validated.body.body,
+      }).returning({
+        id: reportComments.id,
+        authorName: reportComments.authorName,
+        authorDesignation: reportComments.authorDesignation,
+        body: reportComments.body,
+        createdAt: reportComments.createdAt,
+      });
+      await createProjectNotifications(database, {
+        projectId: report.projectId,
+        excludedAccountId: req.identity.id,
+        reportId,
+        commentId: comment.id,
+        notificationType: "comment",
+      });
+      return comment;
+    };
+    const comment = typeof db.transaction === "function"
+      ? await db.transaction(createComment)
+      : await createComment(db);
     return res.status(201).json({
       success: true,
       data: {
@@ -798,6 +914,12 @@ export function createReportsRouter({ db, maxUploadBytes }) {
           contentType: upload.mimetype || "application/octet-stream",
           fileSizeBytes: upload.size,
         }))).returning();
+        await createProjectNotifications(tx, {
+          projectId: project.id,
+          excludedAccountId: req.identity.id,
+          reportId: report.id,
+          notificationType: "report",
+        });
 
         return {
           ...report,
@@ -814,26 +936,9 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       throw error;
     }
 
-    let notification = "skipped";
-    try {
-      notification = await notifyReportCreated({
-        title: reportRow.title,
-        projectName: reportRow.projectName,
-        uploaderName: reportRow.uploaderName,
-        uploaderDesignation: reportRow.uploaderDesignation,
-        reportDate: reportRow.reportDate,
-        description: reportRow.description,
-        fileNames: reportRow.files.map((file) => file.fileName),
-      });
-    } catch (error) {
-      notification = "failed";
-      console.error("Report was saved, but its email notification failed:", error);
-    }
-
     return res.status(201).json({
       success: true,
       data: toReport(reportRow, reportRow.files),
-      notification,
     });
   }));
 

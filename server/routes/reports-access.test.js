@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import express from "express";
 import test from "node:test";
-import { accountProjectAssignments } from "../../src/db/schema.js";
+import {
+  accountProjectAssignments,
+  reportCommentNotifications,
+  reportComments,
+} from "../../src/db/schema.js";
 import { handleError } from "../errors.js";
 import { createReportsRouter } from "./reports.js";
 
@@ -30,6 +34,7 @@ function createDb(role, reportRows = [], accountRows = [], projectManagerProject
   const db = {
     get selectCalls() { return selectCalls; },
     whereConditions,
+    async execute() { return { rows: [] }; },
     select() {
       const selectCall = ++selectCalls;
       let table;
@@ -218,8 +223,10 @@ test("unassigned employees retain submitted reports but cannot comment", async (
 test("admins can comment on reports in any project", async () => {
   async function runAdminCommentTest(assignedProjectIds) {
     let inserted = null;
+    let insertedNotifications = [];
     let selectCalls = 0;
     const db = {
+      async execute() { return { rows: [{ id: 2 }, { id: 3 }] }; },
       select() {
         const selectCall = ++selectCalls;
         let table;
@@ -251,10 +258,11 @@ test("admins can comment on reports in any project", async () => {
           },
         };
       },
-      insert() {
+      insert(table) {
         return {
           values(values) {
-            inserted = values;
+            if (table === reportComments) inserted = values;
+            if (table === reportCommentNotifications) insertedNotifications = values;
             return {
               async returning() {
                 return [{ id: 9, ...values, createdAt: new Date("2026-12-14T10:00:00Z") }];
@@ -273,6 +281,12 @@ test("admins can comment on reports in any project", async () => {
       });
       assert.equal(response.status, 201);
       assert.equal(inserted.authorId, 1);
+      assert.deepEqual(insertedNotifications.map(({ accountId, reportId, commentId, notificationType }) => ({
+        accountId, reportId, commentId, notificationType,
+      })), [
+        { accountId: 2, reportId: 17, commentId: 9, notificationType: "comment" },
+        { accountId: 3, reportId: 17, commentId: 9, notificationType: "comment" },
+      ]);
     });
   }
 
@@ -282,9 +296,11 @@ test("admins can comment on reports in any project", async () => {
 
 test("project members can post comments with full-name and designation attribution", async () => {
   let inserted;
+  let insertedNotifications = [];
   let selectCalls = 0;
   const whereConditions = [];
   const db = {
+    async execute() { return { rows: [{ id: 2 }] }; },
     select() {
       const selectCall = ++selectCalls;
       let table;
@@ -315,10 +331,11 @@ test("project members can post comments with full-name and designation attributi
         },
       };
     },
-    insert() {
+    insert(table) {
       return {
         values(values) {
-          inserted = values;
+          if (table === reportComments) inserted = values;
+          if (table === reportCommentNotifications) insertedNotifications = values;
           return {
             async returning() {
               return [{ id: 9, ...values, createdAt: new Date("2026-11-25T10:00:00Z") }];
@@ -345,6 +362,12 @@ test("project members can post comments with full-name and designation attributi
     assert.equal(inserted.authorId, 1);
     assert.equal(inserted.authorName, "Test User");
     assert.equal(inserted.authorDesignation, "Site Engineer");
+    assert.deepEqual(insertedNotifications, [{
+      accountId: 2,
+      reportId: 17,
+      commentId: 9,
+      notificationType: "comment",
+    }]);
     const reportScope = whereConditions.find(({ selectCall }) => selectCall === 3);
     const sqlParts = readSqlParts(reportScope.condition);
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "project_id"));

@@ -160,6 +160,11 @@ function formatDateTime(value) {
   return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "medium", hour12: true }).format(new Date(value));
 }
 
+function formatTime(value) {
+  if (!value) return "Time unavailable";
+  return new Intl.DateTimeFormat("en-US", { timeStyle: "medium", hour12: true }).format(new Date(value));
+}
+
 async function apiRequest(url, { method = "GET", body } = {}) {
   const headers = {};
   const options = { method, credentials: "include", headers };
@@ -627,6 +632,10 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [manpowerFormError, setManpowerFormError] = useState("");
   const [manpowerFormPassword, setManpowerFormPassword] = useState({ punchId: null, value: null, loading: false, error: "" });
   const [notice, setNotice] = useState("");
+  const [notifications, setNotifications] = useState([]);
+  const [notificationError, setNotificationError] = useState("");
+  const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
+  const [highlightCommentId, setHighlightCommentId] = useState(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [profileForm, setProfileForm] = useState({ displayName: user.name, currentPassword: "", newPassword: "", confirmPassword: "" });
@@ -769,6 +778,28 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   }, [isAdministrator, isProjectManager, refreshVersion, user.projectManagerProjectIds]);
 
   useEffect(() => {
+    let active = true;
+    const loadNotifications = () => {
+      apiRequest("/api/reports/notifications")
+        .then((result) => {
+          if (active) {
+            setNotifications(result.data);
+            setNotificationError("");
+          }
+        })
+        .catch((error) => {
+          if (active) setNotificationError(error instanceof Error ? error.message : "Unable to load notifications.");
+        });
+    };
+    loadNotifications();
+    const interval = window.setInterval(loadNotifications, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [refreshVersion]);
+
+  useEffect(() => {
     if (!selectedReport) {
       previousCommentReportId.current = null;
       return undefined;
@@ -794,6 +825,53 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       });
     return () => { active = false; };
   }, [refreshVersion, selectedReport?.id]);
+
+  useEffect(() => {
+    if (!highlightCommentId || !reportComments.length) return undefined;
+    const timeout = window.setTimeout(() => {
+      const element = document.getElementById(`report-comment-${highlightCommentId}`);
+      if (!element) return;
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      element.classList.add("report-comment-highlight");
+      window.setTimeout(() => element.classList.remove("report-comment-highlight"), 3500);
+    }, 120);
+    return () => window.clearTimeout(timeout);
+  }, [highlightCommentId, reportComments]);
+
+  const openCommentNotification = async (notification) => {
+    setIsNotificationCenterOpen(false);
+    setHighlightCommentId(notification.commentId ? String(notification.commentId) : null);
+    setReportCommentSearch("");
+    const report = reports.find((item) => item.id === notification.reportId);
+    setSelectedReport(report || {
+      id: notification.reportId,
+      projectId: notification.projectId,
+      projectName: notification.projectName,
+      title: notification.reportTitle,
+      description: "",
+      user: "",
+      designation: "",
+      date: notification.reportDate || "",
+      files: [],
+    });
+    try {
+      await apiRequest(`/api/reports/notifications/${encodeURIComponent(notification.id)}/read`, { method: "PATCH" });
+      setNotifications((items) => items.map((item) => item.id === notification.id
+        ? { ...item, readAt: new Date().toISOString() }
+        : item));
+    } catch (_error) {
+      // The report still opens even if the read state cannot be saved.
+    }
+  };
+
+  const markAllNotificationsRead = async () => {
+    try {
+      await apiRequest("/api/reports/notifications/read-all", { method: "PATCH" });
+      setNotifications((items) => items.map((item) => ({ ...item, readAt: item.readAt || new Date().toISOString() })));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Unable to update notifications.");
+    }
+  };
 
   useEffect(() => {
     if (!reportLogPerson) return undefined;
@@ -1456,13 +1534,11 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       setSelectedFiles([]);
       setIsUploadConfirming(false);
       setPreviewingUploadFile(null);
-      setNotice(result.notification === "failed"
-        ? "Report was uploaded, but its email notification failed."
-        : isAdministrator
-          ? "Report uploaded and shared with the project."
-          : isProjectMember
-            ? "Report uploaded and shared with your assigned projects."
-            : "Report uploaded and added to your report log.");
+      setNotice(isAdministrator
+        ? "Report uploaded and shared with the project."
+        : isProjectMember
+          ? "Report uploaded and shared with your assigned projects."
+          : "Report uploaded and added to your report log.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Unable to upload the report.");
     } finally {
@@ -2016,7 +2092,15 @@ function Workspace({ user, onLogout, onUserUpdated }) {
               title="Refresh current page data (Ctrl/⌘+R or F5)"
               onClick={refreshCurrentPage}
             ><RefreshCw key={refreshVersion} size={17} /></button>
-            <button className="icon-button notification-button" aria-label="Notifications" onClick={() => setNotice("You’re all caught up.")}><Bell size={18} /><span className="notification-dot" /></button>
+            <button
+              className="icon-button notification-button"
+              aria-label="Notifications"
+              aria-expanded={isNotificationCenterOpen}
+              onClick={() => setIsNotificationCenterOpen((open) => !open)}
+            >
+              <Bell size={18} />
+              {notifications.some((item) => !item.readAt) && <span className="notification-dot" />}
+            </button>
             <div className="top-profile-menu" ref={profileMenuRef}>
               <button
                 className="top-user"
@@ -2246,7 +2330,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                           <td className="report-description-cell" data-label="Description"><span>{report.description || "—"}</span></td>
                           <td data-label="Project"><span className={`project-tag tag-${project?.color}`}>{project?.shortName}</span></td>
                           {canManageProjectReports && <td data-label="Uploaded by"><span className="uploader"><span className="mini-avatar">{report.user.split(" ").map((part) => part[0]).join("")}</span>{report.user}</span></td>}
-                          <td className="date-cell" data-label="Date"><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatDateTime(report.createdAt)}</small></time></td>
+                          <td className="date-cell" data-label="Date"><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatTime(report.createdAt)}</small></time></td>
                           <td data-label="Files"><span className="file-meta"><span>{report.files?.length > 1 ? `${report.files.length} files` : report.type}</span>{report.files?.length > 1 ? "Multiple" : report.fileSize}</span></td>
                           <td className="report-action-cell"><div className="report-actions">
                             <button className="download-button" aria-label={`Details for ${report.title}`} title="Report details" onClick={() => setSelectedReport(report)}><Info size={16} /></button>
@@ -2283,6 +2367,39 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
       {notice && <div className="toast" role="status"><Check size={17} /><span>{notice}</span><button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={16} /></button></div>}
 
+      {isNotificationCenterOpen && <>
+        <button className="notification-center-backdrop" aria-label="Close notification center" onClick={() => setIsNotificationCenterOpen(false)} />
+        <aside className="notification-center" aria-label="Notification center">
+          <div className="notification-center-heading">
+            <div><h2>Notifications</h2><p>{notifications.filter((item) => !item.readAt).length} unread</p></div>
+            <button className="icon-button" aria-label="Close notifications" onClick={() => setIsNotificationCenterOpen(false)}><X size={18} /></button>
+          </div>
+          <button
+            type="button"
+            className="notification-mark-all"
+            onClick={markAllNotificationsRead}
+            disabled={!notifications.some((item) => !item.readAt)}
+          >Mark all as read</button>
+          <div className="notification-center-list">
+            {notificationError ? <p className="notification-center-error" role="alert">{notificationError}</p>
+              : notifications.length ? notifications.map((notification) => <button
+              type="button"
+              key={notification.id}
+              className={`notification-item ${notification.readAt ? "" : "notification-item-unread"}`}
+              onClick={() => openCommentNotification(notification)}
+            >
+              <span className="notification-item-icon"><FileText size={16} /></span>
+              <span className="notification-item-copy">
+                <strong>{notification.notificationType === "report" ? `${notification.authorName} uploaded a report` : `${notification.authorName} commented`}</strong>
+                <small>{notification.projectName} · {notification.reportTitle}</small>
+                <span>{notification.body || "A new report was shared with your project."}</span>
+                <time dateTime={notification.createdAt}>{formatDateTime(notification.createdAt)}</time>
+              </span>
+            </button>) : <div className="notification-center-empty"><Bell size={22} /><strong>No notifications</strong><span>New comments on your project reports will appear here.</span></div>}
+          </div>
+        </aside>
+      </>}
+
       {summaryPopover && <div className="modal-backdrop summary-popover-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSummaryPopover(null); }}>
         <section className="upload-modal summary-popover" role="dialog" aria-modal="true" aria-labelledby="summary-popover-title">
           <div className="modal-heading">
@@ -2315,7 +2432,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             ) : summaryPopoverReports.length ? (
               summaryPopoverReports.map((report) => <button type="button" className="summary-popover-row" key={report.id} onClick={() => setSelectedReport(report)}>
                 <CalendarDays size={17} className="summary-popover-row-icon" />
-                <span className="summary-popover-row-copy"><strong>{report.title}</strong><small>{formatDate(report.date)} · {formatDateTime(report.createdAt)} · {report.projectName || projects.find((project) => project.id === report.projectId)?.name || "Project"} · {report.files?.length || 1} file{(report.files?.length || 1) === 1 ? "" : "s"}</small></span>
+                <span className="summary-popover-row-copy"><strong>{report.title}</strong><small>{formatDate(report.date)} · {formatTime(report.createdAt)} · {report.projectName || projects.find((project) => project.id === report.projectId)?.name || "Project"} · {report.files?.length || 1} file{(report.files?.length || 1) === 1 ? "" : "s"}</small></span>
                 <Info size={16} />
               </button>)
             ) : (
@@ -2342,7 +2459,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                   <table className="employee-report-log-table">
                     <thead><tr><th>DATE</th><th>REPORT</th><th>PROJECT</th><th>FILES</th></tr></thead>
                     <tbody>{employeeReports.map((report) => <tr key={report.id}>
-                      <td className="date-cell"><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatDateTime(report.createdAt)}</small></time></td>
+                      <td className="date-cell"><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatTime(report.createdAt)}</small></time></td>
                       <td><button className="report-copy report-open employee-report-log-title" onClick={() => setSelectedReport(report)}><strong>{report.title}</strong><small>{report.description || "View report details"}</small></button></td>
                       <td>{report.projectName}</td>
                       <td><button className="text-button employee-report-log-files" onClick={() => setSelectedReport(report)}>{report.files?.length || 1} · View</button></td>
@@ -2408,7 +2525,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           <div className="modal-heading"><div><span className="modal-icon"><FileText size={19} /></span><div><h2 id="report-detail-title">{selectedReport.title}</h2><p>Report details and attached document</p></div></div><div className="report-detail-heading-actions">{canEditReports && <button type="button" className="button button-secondary" onClick={() => setEditingReport(selectedReport)}><Pencil size={15} /> Edit report</button>}<button className="icon-button" aria-label="Close report details" onClick={() => setSelectedReport(null)}><X size={19} /></button></div></div>
           <dl className="report-detail-grid">
             <div><dt>Project</dt><dd>{selectedReport.projectName || projects.find((item) => item.id === selectedReport.projectId)?.name || "Project"}</dd></div>
-            <div><dt>Report date</dt><dd>{formatDate(selectedReport.date)}<small className="recorded-time">{formatDateTime(selectedReport.createdAt)}</small></dd></div>
+            <div><dt>Report date</dt><dd>{formatDate(selectedReport.date)}<small className="recorded-time">{formatTime(selectedReport.createdAt)}</small></dd></div>
             <div><dt>Uploaded by</dt><dd>{selectedReport.user}{selectedReport.designation && <span> · {selectedReport.designation}</span>}</dd></div>
             <div><dt>Attachments</dt><dd>{selectedReport.files?.length || 1} file{(selectedReport.files?.length || 1) === 1 ? "" : "s"}</dd></div>
             <div className="report-detail-description"><dt>Description</dt><dd>{selectedReport.description || "No description provided."}</dd></div>
@@ -2419,7 +2536,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             <label className="search-field report-comment-search"><Search size={16} /><input aria-label="Filter comments by word or commenter" placeholder="Filter comments by word or commenter…" value={reportCommentSearch} onChange={(event) => setReportCommentSearch(event.target.value)} /></label>
             {isLoadingReportComments ? <p className="report-comments-status" role="status">Loading comments…</p>
               : reportComments.length ? filteredReportComments.length ? <ol className="report-comments-list">
-                {filteredReportComments.map((comment) => <li key={comment.id}>
+                {filteredReportComments.map((comment) => <li id={`report-comment-${comment.id}`} key={comment.id}>
                   <div className="report-comment-author"><strong>{comment.authorName}</strong><span>{comment.authorDesignation ? `${comment.authorDesignation} · ` : ""}{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true }).format(new Date(comment.createdAt))}</span></div>
                   <p>{comment.body}</p>
                 </li>)}
@@ -2843,7 +2960,7 @@ function MobileReportCard({ report, project, isAdministrator, canDelete, canMana
         <h3>{report.title}</h3>
         <span className={`project-tag tag-${project?.color}`}>{project?.name || report.projectName || "Project"}</span>
       </div>
-      <time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatDateTime(report.createdAt)}</small></time>
+      <time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatTime(report.createdAt)}</small></time>
     </div>
     <p className="mobile-report-description">{report.description || "No description provided."}</p>
     <p className="mobile-report-uploader"><span>Uploaded by</span><strong>{report.user}{report.designation ? ` · ${report.designation}` : ""}</strong></p>

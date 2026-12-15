@@ -68,7 +68,8 @@ async function main() {
        WHERE table_schema = 'cscfeed'
          AND ((table_name = 'reports' AND column_name = 'uploader_name')
            OR (table_name = 'projects' AND column_name = 'manager_id')
-           OR (table_name = 'auth_credentials' AND column_name = 'password_hash'))`);
+           OR (table_name = 'auth_credentials' AND column_name = 'password_hash')
+           OR (table_name = 'report_comment_notifications' AND column_name IN ('comment_id', 'notification_type')))`);
     const has = (table, column) => columns.rows.some((row) => row.table_name === table && row.column_name === column);
     if (!has("auth_credentials", "password_hash")) {
       bad("Login tables are missing: the database migrations have not been applied.");
@@ -78,6 +79,12 @@ async function main() {
     if (!has("reports", "uploader_name") || !has("projects", "manager_id")) {
       bad("Some migrations are missing (003/004). The API may run in degraded mode.");
       note("Stop the dev server and run npm run dev again so it applies all migrations.");
+    } else if (!has("report_comment_notifications", "comment_id")) {
+      bad("Comment notifications migration 012 is missing.");
+      note("Stop the dev server and run npm run dev again so it applies the notification table.");
+    } else if (!has("report_comment_notifications", "notification_type")) {
+      bad("Report upload notifications migration 013 is missing.");
+      note("Stop the dev server and run npm run dev again so it applies report notifications.");
     } else {
       ok("Database migrations are applied");
     }

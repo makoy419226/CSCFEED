@@ -518,6 +518,8 @@ async function main() {
       "009_report_comments.sql",
       "010_reporter_designations.sql",
       "011_employee_project_assignments.sql",
+      "012_report_comment_notifications.sql",
+      "013_report_upload_notifications.sql",
     ].map((fileName) => readFile(path.join(root, "database", "migrations", fileName), "utf8")));
     await migrationClient.query("BEGIN");
     try {
