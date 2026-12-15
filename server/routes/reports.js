@@ -28,6 +28,7 @@ import {
   requireProjectManager,
   requireProjectReportManager,
   requireSuperUser,
+  superUserRole,
 } from "../identity.js";
 import { assertReportTransition } from "../domain/report-workflow.js";
 import {
@@ -631,7 +632,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       .from(accounts)
       .where(and(
         eq(accounts.punchId, req.validated.params.punchId),
-        inArray(accounts.accountRole, ["employee", "admin", "project_manager"]),
+        inArray(accounts.accountRole, ["employee", "admin", "project_manager", superUserRole]),
       ))
       .limit(1);
     if (!account) throw new HttpError(404, "Employee account not found.");
@@ -828,9 +829,6 @@ export function createReportsRouter({ db, maxUploadBytes }) {
   }));
 
   router.post("/", reportUpload.fields([{ name: "files" }, { name: "file" }]), asyncRoute(async (req, res) => {
-    if (req.identity.role === "admin") {
-      throw new HttpError(403, "Appointed Admins can view reports but cannot upload or edit them.");
-    }
     const uploads = [
       ...(req.files?.files || []),
       ...(req.files?.file || []),

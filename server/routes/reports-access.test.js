@@ -128,6 +128,29 @@ test("employees cannot list workspace reports and file lookups remain project-sc
   });
 });
 
+test("appointed admins are allowed through report-upload authorization", async () => {
+  const db = createDb("admin");
+
+  await withReportsApp(db, async (post) => {
+    const response = await post("/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        projectId: "42",
+        reportDate: "2026-12-15",
+        title: "Daily progress",
+        description: "Site update",
+      }),
+    });
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      message: "Choose at least one report file to upload.",
+    });
+  });
+});
+
 test("project members can see project reports in the dated log", async () => {
   const db = createDb("employee", [{
     id: 17,
@@ -491,6 +514,32 @@ test("administrators can view one employee's report log", async () => {
     const sqlParts = readSqlParts(employeeFilter.condition);
     assert.ok(sqlParts.some((part) => part.type === "column" && part.value === "uploaded_by"));
     assert.ok(sqlParts.some((part) => part.type === "parameter" && part.value === 42));
+  });
+});
+
+test("administrators can view the Super User's report log", async () => {
+  const db = createDb("admin", [{
+    id: 17,
+    projectId: 3,
+    projectName: "Project A",
+    title: "System update",
+    description: "Administrative report",
+    uploaderName: "Super User",
+    reportDate: "2026-11-25",
+    fileName: "progress.pdf",
+    fileSizeBytes: 123,
+  }], [{ id: 1 }]);
+
+  await withReportsApp(db, async (get) => {
+    const response = await get("/by-uploader/0000");
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.data.length, 1);
+    assert.equal(body.data[0].user, "Super User");
+    const accountFilter = db.whereConditions.find(({ selectCall }) => selectCall === 2);
+    assert.ok(readSqlParts(accountFilter.condition).some((part) =>
+      part.type === "parameter" && part.value === "super_admin"));
   });
 });
 
