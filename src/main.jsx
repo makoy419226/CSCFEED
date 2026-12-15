@@ -3564,7 +3564,7 @@ function ManpowerPage({
                 : person.isProjectManager
                   ? <span className="project-manager-badge" title="Appointed Project Manager">Project Manager</span>
                   : <span>Employee</span>}</td>
-              <td>
+              <td className="manpower-assigned-projects-cell">
                     {person.employeeProjects?.length
                       ? <div className="manpower-assigned-projects" aria-label={`Projects assigned to ${person.name}`}>
                         {person.employeeProjects.map((project) => <span className="project-manager-badge" key={project.id}>{project.name}</span>)}

@@ -409,7 +409,9 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .manpower-table { min-width: 1180px; }
 .manpower-table td { height: 52px; }
 .manpower-table .report-actions > * { flex: 0 0 auto; }
-.manpower-assigned-projects { display: grid; max-height: 72px; max-width: 220px; gap: 4px; overflow-y: auto; }
+.manpower-table .manpower-assigned-projects-cell { width: 190px; min-width: 190px; white-space: normal; }
+.manpower-table .manpower-assigned-projects { display: flex; max-width: 100%; flex-wrap: wrap; gap: 4px; overflow: visible; }
+.manpower-table .manpower-assigned-projects .project-manager-badge { max-width: 100%; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
 .manpower-assigned-projects .project-manager-badge { max-width: 205px; }
 .manpower-admin-toggle { display: flex; align-items: center; gap: 7px; color: #53637b; font-size: 11px; }
 .manpower-admin-toggle input { width: 15px; height: 15px; accent-color: var(--brand-action); }
@@ -665,6 +667,7 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
   .manpower-mobile-card-details > div > small { color: #929eae; font-size: 8px; font-weight: 700; letter-spacing: .45px; }
   .manpower-mobile-card-details > div > span { min-width: 0; color: #536177; font-size: 10px; }
   .manpower-mobile-card .manpower-assigned-projects { display: flex; max-width: none; max-height: none; flex-wrap: wrap; gap: 4px; overflow: visible; }
+  .manpower-mobile-card .manpower-assigned-projects .project-manager-badge { max-width: 100%; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
   .manpower-mobile-password { display: flex; align-items: center; gap: 5px; }
   .manpower-mobile-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 9px; border-top: 1px solid #edf0f4; }
   .manpower-mobile-empty { display: grid; justify-items: center; gap: 7px; padding: 22px 12px; color: #8995a6; text-align: center; }
