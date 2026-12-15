@@ -2163,24 +2163,29 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         {canManageProjectReports && <>
           <div className="nav-label project-nav-label">YOUR PROJECTS {isAdministrator && <button aria-label="Add project" onClick={() => openProjectForm()}><Plus size={15} /></button>}</div>
           <nav className="project-nav" aria-label="Projects">
-            <label className="project-nav-select-wrap">
-              <select
-                className="project-nav-select"
-                aria-label="Select a project"
-                value={projectFilter}
-                onChange={(event) => {
-                  selectProjectFilter(event.target.value);
-                  navigate("Reports");
-                }}
+            <button
+              type="button"
+              className={`project-nav-item ${projectFilter === "all" ? "project-nav-item-active" : ""}`}
+              aria-current={projectFilter === "all" ? "page" : undefined}
+              onClick={() => { selectProjectFilter("all"); navigate("Reports"); }}
+            >
+              <span className="project-nav-all-icon"><FolderKanban size={15} /></span>
+              <span className="project-nav-item-name">{isProjectManager || (!isAdministrator && isProjectMember) ? "All assigned projects" : "All projects"}</span>
+            </button>
+            {projectsWithReports.map((project) => (
+              <button
+                type="button"
+                key={project.id}
+                className={`project-nav-item ${String(projectFilter) === String(project.id) ? "project-nav-item-active" : ""}`}
+                aria-current={String(projectFilter) === String(project.id) ? "page" : undefined}
+                title={project.name}
+                onClick={() => { selectProjectFilter(String(project.id)); navigate("Reports"); }}
               >
-                <option value="all">{isProjectManager || (!isAdministrator && isProjectMember) ? "All assigned projects" : "All projects"}</option>
-                {projectsWithReports.length === 0 && <option value="" disabled>No projects available</option>}
-                {projectsWithReports.map((project) => (
-                  <option key={project.id} value={project.id}>{project.shortName}</option>
-                ))}
-              </select>
-              <ChevronDown size={15} aria-hidden="true" />
-            </label>
+                <span className={`project-dot dot-${project.color}`} />
+                <span className="project-nav-item-name">{project.shortName || project.name}</span>
+              </button>
+            ))}
+            {projectsWithReports.length === 0 && <span className="project-nav-empty">No projects available</span>}
           </nav>
         </>}
 
@@ -3499,6 +3504,8 @@ function ManpowerPage({
   const [projectManagerProjectsPerson, setProjectManagerProjectsPerson] = useState(null);
   const [activeManpowerTab, setActiveManpowerTab] = useState("directory");
   const [trackRecordPersonId, setTrackRecordPersonId] = useState("");
+  const [isTrackRecordPopoverOpen, setIsTrackRecordPopoverOpen] = useState(false);
+  const [isCompactTrackRecordView, setIsCompactTrackRecordView] = useState(false);
   const [trackRecordSearch, setTrackRecordSearch] = useState("");
   const [trackRecordFromDate, setTrackRecordFromDate] = useState("");
   const [trackRecordToDate, setTrackRecordToDate] = useState("");
@@ -3532,9 +3539,27 @@ function ManpowerPage({
     employeeReports,
   );
 
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 1050px)");
+    const updateCompactTrackRecordView = () => setIsCompactTrackRecordView(mediaQuery.matches);
+    updateCompactTrackRecordView();
+    mediaQuery.addEventListener("change", updateCompactTrackRecordView);
+    return () => mediaQuery.removeEventListener("change", updateCompactTrackRecordView);
+  }, []);
+
+  useEffect(() => {
+    if (!isTrackRecordPopoverOpen || !isCompactTrackRecordView) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setIsTrackRecordPopoverOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [isCompactTrackRecordView, isTrackRecordPopoverOpen]);
+
   const openTrackRecord = (person) => {
     setActiveManpowerTab("track-record");
     setTrackRecordPersonId(person.punchId);
+    setIsTrackRecordPopoverOpen(true);
     onViewReports(person);
   };
 
@@ -3581,7 +3606,7 @@ function ManpowerPage({
       <span><strong>Admins can view and download all reports, view manpower passwords, create projects, transfer employee assignments, and appoint or assign Project Managers.</strong> They cannot change or remove passwords, edit or delete accounts, edit or delete existing projects, or edit, archive, or delete reports. The Super User alone can set or clear passwords, grant or revoke Admin access, change account details, and open Settings; Admins cannot alter the Super User account. Unassigned employees can view all active projects and submit reports to any of them. Assigned employees can view assigned projects, submit reports, and comment on reports shared with those projects; their existing reports stay in their personal report history after a transfer. Project transfers are recorded below. Appointed admins sign in with Punch ID only when no password is set.</span>
     </aside>
     <div className="manpower-tabs" role="tablist" aria-label="Manpower views">
-      <button id="manpower-directory-tab" className={`manpower-tab ${activeManpowerTab === "directory" ? "manpower-tab-active" : ""}`} type="button" role="tab" aria-selected={activeManpowerTab === "directory"} aria-controls="manpower-directory-panel" onClick={() => setActiveManpowerTab("directory")}>Employee directory</button>
+      <button id="manpower-directory-tab" className={`manpower-tab ${activeManpowerTab === "directory" ? "manpower-tab-active" : ""}`} type="button" role="tab" aria-selected={activeManpowerTab === "directory"} aria-controls="manpower-directory-panel" onClick={() => { setActiveManpowerTab("directory"); setIsTrackRecordPopoverOpen(false); }}>Employee directory</button>
       <button id="manpower-track-record-tab" className={`manpower-tab ${activeManpowerTab === "track-record" ? "manpower-tab-active" : ""}`} type="button" role="tab" aria-selected={activeManpowerTab === "track-record"} aria-controls="manpower-track-record-panel" onClick={() => setActiveManpowerTab("track-record")}>Employee track record</button>
     </div>
     {activeManpowerTab === "directory" ? <div id="manpower-directory-panel" role="tabpanel" aria-labelledby="manpower-directory-tab">
@@ -3808,17 +3833,32 @@ function ManpowerPage({
       <div className="section-heading">
         <div><h2 id="manpower-transfer-log-heading">Recent project transfers</h2><p>Assignment changes for employee accounts</p></div>
       </div>
-      {transferLog.length ? <div className="table-wrap"><table className="manpower-table">
-        <thead><tr><th>DATE</th><th>EMPLOYEE</th><th>PUNCH ID</th><th>FROM</th><th>TO</th><th>UPDATED BY</th></tr></thead>
-        <tbody>{transferLog.map((entry) => <tr key={entry.id}>
-          <td>{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true }).format(new Date(entry.transferredAt))}</td>
-          <td className="manpower-name">{entry.employeeName}</td>
-          <td>{entry.employeePunchId}</td>
-          <td>{entry.fromProjectName || "Unassigned"}</td>
-          <td>{entry.toProjectName || "Unassigned"}</td>
-          <td>{entry.transferredByName}</td>
-        </tr>)}</tbody>
-      </table></div> : <p className="empty-state">No project transfers recorded yet.</p>}
+      {transferLog.length ? <>
+        <div className="table-wrap manpower-transfer-table-wrap"><table className="manpower-table">
+          <thead><tr><th>DATE</th><th>EMPLOYEE</th><th>PUNCH ID</th><th>FROM</th><th>TO</th><th>UPDATED BY</th></tr></thead>
+          <tbody>{transferLog.map((entry) => <tr key={entry.id}>
+            <td>{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true }).format(new Date(entry.transferredAt))}</td>
+            <td className="manpower-name">{entry.employeeName}</td>
+            <td>{entry.employeePunchId}</td>
+            <td>{entry.fromProjectName || "Unassigned"}</td>
+            <td>{entry.toProjectName || "Unassigned"}</td>
+            <td>{entry.transferredByName}</td>
+          </tr>)}</tbody>
+        </table></div>
+        <div className="manpower-transfer-mobile-cards" aria-label="Recent project transfers">
+          {transferLog.map((entry) => <article className="manpower-transfer-mobile-card" key={entry.id}>
+            <div className="manpower-transfer-mobile-heading">
+              <strong>{entry.employeeName}</strong>
+              <time dateTime={entry.transferredAt}>{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true }).format(new Date(entry.transferredAt))}</time>
+            </div>
+            <div className="manpower-transfer-mobile-details">
+              <div><small>PUNCH ID</small><span>{entry.employeePunchId}</span></div>
+              <div><small>UPDATED BY</small><span>{entry.transferredByName}</span></div>
+              <div className="manpower-transfer-mobile-route"><small>PROJECT TRANSFER</small><span><span>{entry.fromProjectName || "Unassigned"}</span><ArrowRightLeft size={14} /><span>{entry.toProjectName || "Unassigned"}</span></span></div>
+            </div>
+          </article>)}
+        </div>
+      </> : <p className="empty-state">No project transfers recorded yet.</p>}
     </section>
     </div> : <div id="manpower-track-record-panel" className="employee-track-record-layout" role="tabpanel" aria-labelledby="manpower-track-record-tab">
       <aside className="employee-track-record-sidebar">
@@ -3845,10 +3885,22 @@ function ManpowerPage({
           {trackRecordPeople.length === 0 && <p className="employee-track-record-list-empty">No employees match your search.</p>}
         </div>
       </aside>
+      <div
+        className={`employee-track-record-popover-layer ${isTrackRecordPopoverOpen ? "employee-track-record-popover-open" : ""}`}
+        role={isTrackRecordPopoverOpen && isCompactTrackRecordView ? "dialog" : undefined}
+        aria-modal={isTrackRecordPopoverOpen && isCompactTrackRecordView ? "true" : undefined}
+        aria-labelledby={isTrackRecordPopoverOpen && isCompactTrackRecordView ? "employee-track-record-heading" : undefined}
+        onMouseDown={(event) => {
+          if (isCompactTrackRecordView && event.target === event.currentTarget) setIsTrackRecordPopoverOpen(false);
+        }}
+      >
       <section className="report-section employee-track-record-content" aria-labelledby="employee-track-record-heading">
         <div className="section-heading employee-track-record-heading">
           <div>
-            <h2 id="employee-track-record-heading">{selectedTrackRecordPerson ? `${selectedTrackRecordPerson.name}'s track record` : "Employee track record"}</h2>
+            <div className="employee-track-record-title-row">
+              <h2 id="employee-track-record-heading">{selectedTrackRecordPerson ? `${selectedTrackRecordPerson.name}'s track record` : "Employee track record"}</h2>
+              <button type="button" className="icon-button employee-track-record-close" aria-label="Close employee track record" onClick={() => setIsTrackRecordPopoverOpen(false)}><X size={18} /></button>
+            </div>
             <p>{selectedTrackRecordPerson
               ? `${selectedTrackRecordPerson.designation || "Employee"} · ${filteredEmployeeReports.length} of ${employeeReports.length} reports`
               : "Select an employee to view their dated reports"}</p>
@@ -3925,6 +3977,7 @@ function ManpowerPage({
               </> : <div className="employee-report-log-empty"><FileText size={21} /><strong>{employeeReports.length ? "No reports in this date range" : "No active reports"}</strong><span>{employeeReports.length ? "Try changing the calendar filters." : "This employee has no active reports in the current workspace."}</span></div>}
         </>}
       </section>
+      </div>
     </div>}
     {createPortal(
       <AnimatedPresence show={Boolean(projectManagerProjectsPerson)}>{projectManagerProjectsPerson && <div

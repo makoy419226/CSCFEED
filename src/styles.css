@@ -83,9 +83,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .nav-active > svg { color: var(--brand-blue); }
 .nav-count { margin-left: auto; padding: 2px 7px; border-radius: 10px; background: #fff; color: #68768b; font-size: 10px; font-weight: 600; }
 .project-nav-label { margin-top: 27px; }
-.project-nav-select-wrap { position: relative; display: flex; min-width: 0; align-items: center; }
-.project-nav-select { width: 100%; min-width: 0; height: 36px; padding: 0 32px 0 10px; overflow: hidden; border: 1px solid #e6eaf0; border-radius: 6px; appearance: none; color: #57657a; background: #fff; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.project-nav-select-wrap > svg { position: absolute; right: 9px; flex: 0 0 auto; color: #8995a6; pointer-events: none; }
+.project-nav { min-height: 0; max-height: min(42vh, 360px); max-height: min(42dvh, 360px); flex: 0 1 auto; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; scrollbar-color: #c8dce4 transparent; scrollbar-width: thin; }
+.project-nav-item { position: relative; display: flex; width: 100%; min-width: 0; min-height: 34px; align-items: center; gap: 9px; padding: 0 9px; border: 1px solid transparent; border-radius: 6px; color: #667388; background: transparent; text-align: left; font-size: 11px; transition: background .15s, border-color .15s, color .15s; }
+.project-nav-item:hover:not(.project-nav-item-active) { color: #354258; background: #f5f8fa; }
+.project-nav-item-active { border-color: #d7ebf2; color: var(--brand-action); background: linear-gradient(100deg, #eaf7fb, #f8fcfd); font-weight: 600; }
+.project-nav-item-active::before { position: absolute; inset: 7px auto 7px 0; width: 3px; border-radius: 0 2px 2px 0; background: var(--brand-blue); content: ""; }
+.project-nav-all-icon { display: grid; width: 20px; height: 20px; flex: 0 0 auto; place-items: center; border-radius: 5px; color: var(--brand-action); background: var(--brand-blue-soft); }
+.project-nav-item-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-nav-empty { padding: 7px 9px; color: #929eae; font-size: 10px; }
 .project-dot, .trend-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; }
 .dot-blue { background: var(--brand-blue); }.dot-orange { background: #ed9c52; }.dot-green { background: #45ac84; }.dot-purple { background: #9272dc; }
 .sidebar-bottom { margin-top: auto; }
@@ -384,6 +389,7 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .manpower-tab:hover { color: #354258; }
 .manpower-tab-active { border-color: #e8ecf1; color: var(--brand-action); background: #fff; box-shadow: 0 1px 3px #1a2c4010; }
 .employee-track-record-layout { display: grid; grid-template-columns: minmax(230px, 280px) minmax(0, 1fr); align-items: start; gap: 15px; }
+.employee-track-record-popover-layer { display: contents; }
 .employee-track-record-sidebar { min-width: 0; overflow: hidden; border: 1px solid #e7ebf0; border-radius: 10px; background: #fff; box-shadow: 0 2px 6px #1a2c400d; }
 .employee-track-record-sidebar-heading { padding: 17px 15px 11px; }
 .employee-track-record-sidebar-heading h2 { color: #29364a; font-size: 13px; }
@@ -400,6 +406,9 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .employee-track-record-list-empty { padding: 12px 8px; color: #8995a6; font-size: 10px; }
 .employee-track-record-content { min-width: 0; min-height: 285px; }
 .employee-track-record-heading { gap: 12px; }
+.employee-track-record-title-row { display: flex; min-width: 0; align-items: flex-start; gap: 8px; }
+.employee-track-record-title-row h2 { min-width: 0; }
+.employee-track-record-close { display: none; flex: 0 0 auto; }
 .employee-track-record-summary { display: grid; min-width: 210px; gap: 4px; padding: 8px 11px; border: 1px solid var(--brand-blue-border); border-radius: 7px; background: #f7fcfe; }
 .employee-track-record-summary > div { display: grid; gap: 3px; }
 .employee-track-record-summary small { color: #8290a3; font-size: 8px; font-weight: 700; letter-spacing: .8px; }
@@ -436,7 +445,7 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .manpower-selection-toolbar > span strong { color: #354258; }
 .manpower-selection-toolbar .button { min-height: 32px; gap: 5px; padding: 0 9px; font-size: 10px; }
 .manpower-selection-checkbox { width: 15px; height: 15px; margin: 0; accent-color: var(--brand-action); }
-.manpower-mobile-cards { display: none; }
+.manpower-mobile-cards, .manpower-transfer-mobile-cards { display: none; }
 .manpower-table { min-width: 1180px; }
 .manpower-table td { height: 52px; }
 .manpower-table .report-actions > * { flex: 0 0 auto; }
@@ -660,39 +669,10 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
 @media (max-width: 1050px) {
   :root { --sidebar-width: 220px; }
   .login-intro-video { object-fit: cover; }
-  .topbar { padding: 0 25px; }
-  .page-content { padding: 31px 25px; }
-  .summary-card { padding: 15px 12px; gap: 9px; }
-  .summary-trend { font-size: 8px; }
-}
-@media (max-width: 760px) {
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea { font-size: 16px; }
-  .sidebar { transform: translateX(-100%); transition: transform .22s ease; }
-  .sidebar.sidebar-open { transform: translateX(0); }
-  .mobile-backdrop { position: fixed; z-index: 19; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: #14223970; clip: auto; clip-path: none; }
-  .main-content { width: 100%; min-width: 0; margin-left: 0; }
-  .topbar { height: 58px; gap: 12px; padding: 0 17px; }
-  .mobile-menu { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; box-shadow: 0 1px 2px #1a2c4008; }
-  .breadcrumbs { flex: 1 1 auto; gap: 7px; margin-right: auto; }
-  .breadcrumb-current { font-size: 13px; }
-  .topbar-actions { gap: 11px; }
-  .secure-label { display: none; }
-  .page-content { width: 100%; max-width: none; padding: 27px 17px 24px; }
-  .page-heading { align-items: flex-start; }
-  .page-heading > .button { min-height: 36px; padding: 0 10px; font-size: 10px; white-space: nowrap; }
-  h1 { font-size: 22px; }
-  .page-heading p { max-width: 330px; font-size: 11px; line-height: 1.5; }
-  .summary-grid { grid-template-columns: 1fr; gap: 9px; }
-  .summary-card { min-height: 84px; padding: 13px; }
-  .summary-trend { font-size: 9px; }
-  .section-heading { padding: 15px 13px 13px; }
-  .filters { padding: 0 13px 13px; }
-  .search-field { flex: 1 1 100%; width: auto; }
-  .select-field { flex: 1 1 175px; }
-  .date-filter { flex: 0 0 auto; }
-  .desktop-report-table { display: none; }
+  .admin-rights-note { display: none; }
+  .employee-track-record-layout { grid-template-columns: minmax(0, 1fr); }
+  .desktop-report-table, .project-list-table-wrap, .manpower-directory-table-wrap, .employee-track-record-table, .manpower-transfer-table-wrap { display: none; }
   .mobile-report-cards { display: grid; gap: 12px; padding: 0 13px 13px; }
-  .project-list-table-wrap { display: none; }
   .project-mobile-cards { display: grid; gap: 9px; padding: 10px 12px 12px; }
   .project-mobile-card { display: grid; min-width: 0; gap: 11px; padding: 12px; border: 1px solid var(--project-border, #e8ecf1); border-left: 3px solid var(--project-accent, #cbd5e1); border-radius: 9px; background: linear-gradient(110deg, var(--project-tint, #fff) 0%, #fff 72%); box-shadow: 0 2px 7px #1a2c400a; }
   .project-mobile-card-heading { display: flex; min-width: 0; align-items: flex-start; gap: 9px; }
@@ -712,9 +692,6 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
   .project-mobile-empty > svg { color: var(--brand-action); }
   .project-mobile-empty > strong { color: #526077; font-size: 12px; }
   .project-mobile-empty > span { font-size: 10px; }
-  .manpower-tabs { width: 100%; }
-  .manpower-tab { min-width: 0; flex: 1; padding: 0 8px; font-size: 10px; }
-  .manpower-directory-table-wrap { display: none; }
   .manpower-mobile-cards { display: grid; gap: 9px; padding: 0 12px 12px; }
   .manpower-mobile-card { display: grid; min-width: 0; gap: 11px; padding: 12px; border: 1px solid #e8ecf1; border-radius: 9px; background: #fff; }
   .manpower-mobile-card-heading { display: flex; min-width: 0; align-items: center; gap: 9px; }
@@ -735,14 +712,65 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
   .manpower-mobile-empty > svg { color: var(--brand-action); }
   .manpower-mobile-empty > strong { color: #526077; font-size: 12px; }
   .manpower-mobile-empty > span { font-size: 10px; }
+  .employee-track-record-mobile-cards { display: grid; gap: 8px; padding: 0 12px 12px; }
+  .manpower-transfer-mobile-cards { display: grid; gap: 9px; padding: 12px; }
+  .manpower-transfer-mobile-card { display: grid; min-width: 0; gap: 10px; padding: 12px; border: 1px solid #e7ebf0; border-radius: 9px; background: linear-gradient(135deg, #f7fbfd, #fff 65%); }
+  .manpower-transfer-mobile-heading { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .manpower-transfer-mobile-heading strong { min-width: 0; color: #354258; font-size: 11px; overflow-wrap: anywhere; }
+  .manpower-transfer-mobile-heading time { flex: 0 0 auto; color: #8995a6; font-size: 9px; text-align: right; }
+  .manpower-transfer-mobile-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 10px; border-top: 1px solid #e9eef2; }
+  .manpower-transfer-mobile-details > div { display: grid; min-width: 0; gap: 4px; }
+  .manpower-transfer-mobile-details small { color: #929eae; font-size: 8px; font-weight: 700; letter-spacing: .45px; }
+  .manpower-transfer-mobile-details > div > span { min-width: 0; color: #536177; font-size: 10px; overflow-wrap: anywhere; }
+  .manpower-transfer-mobile-route { grid-column: 1 / -1; }
+  .manpower-transfer-mobile-route > span { display: flex; align-items: center; gap: 7px; }
+  .manpower-transfer-mobile-route > span > svg { flex: 0 0 auto; color: var(--brand-action); }
+  .manpower-transfer-mobile-route > span > span { min-width: 0; overflow-wrap: anywhere; }
+  .employee-track-record-report { grid-template-columns: minmax(0, .6fr) minmax(0, 1.4fr) minmax(0, .8fr) auto; gap: 10px; }
+  .employee-track-record-popover-layer { display: none; }
+  .employee-track-record-popover-layer-open { position: fixed; z-index: 40; inset: 0; display: grid; overflow-y: auto; place-items: center; padding: 16px; background: #18263b80; backdrop-filter: blur(3px); animation: modal-backdrop-enter .16s ease-out both; }
+  .employee-track-record-popover-open .employee-track-record-content { display: block; width: min(100%, 980px); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 18px 55px #0f1e333d; animation: modal-content-enter .2s cubic-bezier(.2, .8, .2, 1) both; }
+  .employee-track-record-popover-open .employee-track-record-heading { position: sticky; top: 0; z-index: 2; background: #fff; }
+  .employee-track-record-close { display: grid; width: 32px; height: 32px; border-color: #e5ebf1; background: #fff; }
+  .topbar { padding: 0 25px; }
+  .page-content { padding: 31px 25px; }
+  .summary-card { padding: 15px 12px; gap: 9px; }
+  .summary-trend { font-size: 8px; }
+}
+@media (max-width: 760px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea { font-size: 16px; }
+  .sidebar { transform: translateX(-100%); transition: transform .22s ease; }
+  .sidebar.sidebar-open { transform: translateX(0); }
+  .mobile-backdrop { position: fixed; z-index: 19; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: #14223970; clip: auto; clip-path: none; }
+  .main-content { width: 100%; min-width: 0; margin-left: 0; }
+  .topbar { height: 58px; gap: 12px; padding: 0 17px; }
+  .mobile-menu { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; box-shadow: 0 1px 2px #1a2c4008; }
+  .breadcrumbs { flex: 1 1 auto; gap: 7px; margin-right: auto; }
+  .breadcrumb-current { font-size: 13px; }
+  .project-nav { max-height: min(34vh, 300px); max-height: min(34dvh, 300px); }
+  .topbar-actions { gap: 11px; }
+  .secure-label { display: none; }
+  .page-content { width: 100%; max-width: none; padding: 27px 17px 24px; }
+  .page-heading { align-items: flex-start; }
+  .page-heading > .button { min-height: 36px; padding: 0 10px; font-size: 10px; white-space: nowrap; }
+  h1 { font-size: 22px; }
+  .page-heading p { max-width: 330px; font-size: 11px; line-height: 1.5; }
+  .summary-grid { grid-template-columns: 1fr; gap: 9px; }
+  .summary-card { min-height: 84px; padding: 13px; }
+  .summary-trend { font-size: 9px; }
+  .section-heading { padding: 15px 13px 13px; }
+  .filters { padding: 0 13px 13px; }
+  .search-field { flex: 1 1 100%; width: auto; }
+  .select-field { flex: 1 1 175px; }
+  .date-filter { flex: 0 0 auto; }
+  .manpower-tabs { width: 100%; }
+  .manpower-tab { min-width: 0; flex: 1; padding: 0 8px; font-size: 10px; }
   .employee-track-record-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .employee-track-record-heading { align-items: stretch; flex-direction: column; }
   .employee-track-record-summary { min-width: 0; }
   .employee-track-record-people { max-height: 225px; }
   .employee-track-record-filters .date-filter { flex: 1 1 100%; }
   .employee-track-record-filters .date-filter input { width: auto; flex: 1; }
-  .employee-track-record-table { display: none; }
-  .employee-track-record-mobile-cards { display: grid; gap: 8px; padding: 0 12px 12px; }
   .employee-track-record-report { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 11px; }
   .employee-track-record-report-title { grid-column: 1 / -1; }
   .employee-track-record-project { grid-column: 1; }
@@ -759,6 +787,9 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
 }
 @media (max-width: 520px) {
   .page-heading { flex-direction: column; align-items: stretch; }
+  @media (max-width: 380px) {
+    .project-nav { max-height: min(30vh, 220px); max-height: min(30dvh, 220px); }
+  }
   .page-heading > .button { align-self: flex-start; }
   .page-heading p { max-width: none; }
   .summary-grid { margin-bottom: 20px; }
