@@ -2197,7 +2197,16 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       <main className="main-content">
         <header className="topbar">
           <button className="mobile-menu" aria-label="Open menu" onClick={() => setMobileNavOpen(true)}><Menu size={21} /></button>
-          <div className="breadcrumbs"><span className="breadcrumb-current" aria-current="page">{activePage}</span></div>
+          <div className="breadcrumbs">
+            <span className={`topbar-page-icon topbar-page-icon-${activePage.toLowerCase()}`} aria-hidden="true">
+              {activePage === "Projects" ? <FolderKanban size={17} />
+                : activePage === "Manpower" ? <UsersRound size={17} />
+                  : activePage === "Settings" ? <Settings size={17} />
+                    : activePage === "Reports" ? <FileText size={17} />
+                      : <LayoutDashboard size={17} />}
+            </span>
+            <span className="breadcrumb-current" aria-current="page">{activePage}</span>
+          </div>
           <div className="topbar-actions">
             <span className="secure-label"><ShieldCheck size={15} /> Signed in</span>
             <button
@@ -3339,7 +3348,7 @@ function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEd
               const count = Number(project.reportCount ?? reports.filter((report) => report.projectId === project.id).length);
               const openProject = () => onSelect(project.id);
               return <tr
-                className="project-list-row"
+                className={`project-list-row project-tone-${project.color}`}
                 key={project.id}
                 tabIndex={0}
                 aria-label={`Open ${project.name} reports`}
@@ -3379,7 +3388,7 @@ function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEd
                 <td><span className="project-list-description">{project.description || "Construction project"}</span></td>
                 <td>{project.managerName || <span className="project-manager-none">Unassigned</span>}</td>
                 <td><span className="project-list-count"><FileText size={14} /> {count} {count === 1 ? "report" : "reports"}</span></td>
-                <td><span className="project-list-status"><span className="trend-dot" /> Active</span></td>
+                <td><span className="project-list-status project-status-active"><span className="trend-dot" /> Active</span></td>
                 <td><div className="report-actions project-list-actions">
                   {canExport && <button type="button" className="download-button" aria-label={`Export ${project.name} reports`} title="Export reports ZIP" onClick={(event) => { event.stopPropagation(); onExport(project); }}><ArrowDownToLine size={15} /></button>}
                   {canManage && <>
@@ -3396,7 +3405,7 @@ function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEd
       <div className="project-mobile-cards" aria-label="Projects">
         {projectList.map((project) => {
           const count = Number(project.reportCount ?? reports.filter((report) => report.projectId === project.id).length);
-          return <article className="project-mobile-card" key={project.id}>
+          return <article className={`project-mobile-card project-tone-${project.color}`} key={project.id}>
             <div className="project-mobile-card-heading">
               <input
                 type="checkbox"
@@ -3422,7 +3431,7 @@ function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEd
             <div className="project-mobile-details">
               <div><small>PROJECT MANAGER</small><span>{project.managerName || "Unassigned"}</span></div>
               <div><small>REPORTS</small><span className="project-list-count"><FileText size={14} /> {count} {count === 1 ? "report" : "reports"}</span></div>
-              <div><small>STATUS</small><span className="project-list-status"><span className="trend-dot" /> Active</span></div>
+              <div><small>STATUS</small><span className="project-list-status project-status-active"><span className="trend-dot" /> Active</span></div>
             </div>
             {(canExport || canManage) && <div className="project-mobile-actions">
               {canExport && <button type="button" className="download-button" aria-label={`Export ${project.name} reports`} title="Export reports ZIP" onClick={() => onExport(project)}><ArrowDownToLine size={15} /></button>}
