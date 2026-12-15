@@ -421,7 +421,7 @@ function ReportAttachments({ report, onDownload }) {
   </div>;
 }
 
-function ReportEditModal({ report, maxUploadBytes, isSaving, onClose, onSave }) {
+function ReportEditModal({ report, maxUploadBytes, isSaving, onClose, onSave, presencePhase }) {
   const [title, setTitle] = useState(report.title);
   const [description, setDescription] = useState(report.description || "");
   const [reportDate, setReportDate] = useState(report.date);
@@ -469,7 +469,7 @@ function ReportEditModal({ report, maxUploadBytes, isSaving, onClose, onSave }) 
     setError("");
   };
 
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSaving) onClose(); }}>
+  return <div className={`modal-backdrop presence-${presencePhase}`} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSaving) onClose(); }}>
     <section className="upload-modal report-edit-modal" role="dialog" aria-modal="true" aria-labelledby="report-edit-title">
       <div className="modal-heading">
         <div><span className="modal-icon"><Pencil size={18} /></span><div><h2 id="report-edit-title">Edit report</h2><p>Update report details and evidence attachments.</p></div></div>
@@ -554,6 +554,48 @@ function ScreenTransition({ screenKey, children }) {
   return <div className={`screen-transition screen-transition-${phase}`}>
     {screen.key === screenKey ? children : screen.children}
   </div>;
+}
+
+function AnimatedPresence({ show, children }) {
+  const childRef = useRef(null);
+  const closeTimer = useRef(null);
+  const [phase, setPhase] = useState(show ? "enter" : "closed");
+
+  if (show) childRef.current = children;
+
+  useEffect(() => {
+    window.clearTimeout(closeTimer.current);
+    if (show) {
+      setPhase("enter");
+      return undefined;
+    }
+    if (!childRef.current) {
+      setPhase("closed");
+      return undefined;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      childRef.current = null;
+      setPhase("closed");
+      return undefined;
+    }
+    setPhase("exit");
+    closeTimer.current = window.setTimeout(() => {
+      childRef.current = null;
+      setPhase("closed");
+    }, 220);
+    return () => window.clearTimeout(closeTimer.current);
+  }, [show]);
+
+  const child = show ? children : childRef.current;
+  const presencePhase = show && phase === "closed" ? "enter" : phase;
+  if (!child || presencePhase === "closed") return null;
+  if (!React.isValidElement(child)) return child;
+  const componentProps = typeof child.type === "string" ? {} : { presencePhase };
+  return React.cloneElement(child, {
+    className: [child.props.className, `presence-${presencePhase}`].filter(Boolean).join(" "),
+    ...componentProps,
+    "aria-hidden": presencePhase === "exit" ? true : child.props["aria-hidden"],
+  });
 }
 
 function App() {
@@ -2187,12 +2229,12 @@ function Workspace({ user, onLogout, onUserUpdated }) {
               >
                 <span className="user-avatar small-avatar">{userInitials}</span><ChevronDown size={15} />
               </button>
-              {isProfileMenuOpen && <div className="top-profile-dropdown" role="dialog" aria-label="Account options">
+              <AnimatedPresence show={isProfileMenuOpen}>{isProfileMenuOpen && <div className="top-profile-dropdown" role="dialog" aria-label="Account options">
                 <div className="top-profile-summary"><strong>{currentUser}</strong><small>{isSuperUser ? "Super User" : isAdministrator ? "Appointed Admin" : user.role === "project_manager" ? "Project Manager" : `Punch ID ${user.punchId}`}</small></div>
                 {canManageOwnPassword && <button className="top-profile-action" type="button" onClick={() => openPasswordDialog()}><KeyRound size={16} /> Password &amp; security</button>}
                 {isSuperUser && <button className="top-profile-action" type="button" onClick={() => navigate("Settings")}><Settings size={16} /> Account settings</button>}
                 <button className="top-profile-logout" type="button" onClick={requestLogout}><LogOut size={16} /> Sign out</button>
-              </div>}
+              </div>}</AnimatedPresence>
             </div>
           </div>
         </header>
@@ -2480,7 +2522,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
       {notice && <div className="toast" role="status"><Check size={17} /><span>{notice}</span><button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={16} /></button></div>}
 
-      {isNotificationCenterOpen && <>
+      <AnimatedPresence show={isNotificationCenterOpen}>{isNotificationCenterOpen && <div className="notification-center-presence">
         <button className="notification-center-backdrop" aria-label="Close notification center" onClick={() => setIsNotificationCenterOpen(false)} />
         <aside className="notification-center" aria-label="Notification center">
           <div className="notification-center-heading">
@@ -2511,9 +2553,9 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             </button>) : <div className="notification-center-empty"><Bell size={22} /><strong>No notifications</strong><span>New comments on your project reports will appear here.</span></div>}
           </div>
         </aside>
-      </>}
+      </div>}</AnimatedPresence>
 
-      {summaryPopover && <div className="modal-backdrop summary-popover-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSummaryPopover(null); }}>
+      <AnimatedPresence show={Boolean(summaryPopover)}>{summaryPopover && <div className="modal-backdrop summary-popover-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSummaryPopover(null); }}>
         <section className="upload-modal summary-popover" role="dialog" aria-modal="true" aria-labelledby="summary-popover-title">
           <div className="modal-heading">
             <div>
@@ -2557,9 +2599,9 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             <button type="button" className="button button-primary" onClick={openFullReportLog}>Open full report log</button>
           </div>
         </section>
-      </div>}
+      </div>}</AnimatedPresence>
 
-      {isUploadOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsUploadOpen(false); }}>
+      <AnimatedPresence show={isUploadOpen}>{isUploadOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsUploadOpen(false); }}>
         <section className="upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title">
           <div className="modal-heading"><div><span className="modal-icon"><Upload size={19} /></span><div><h2 id="upload-title">Upload a report</h2><p>Share a file with everyone on the project.</p></div></div><button className="icon-button" aria-label="Close upload form" onClick={() => setIsUploadOpen(false)}><X size={19} /></button></div>
           <form onSubmit={submitReport}>
@@ -2608,9 +2650,9 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             </section>}
           </form>
         </section>
-      </div>}
+      </div>}</AnimatedPresence>
 
-      {selectedReport && <div className="modal-backdrop report-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedReport(null); }}>
+      <AnimatedPresence show={Boolean(selectedReport)}>{selectedReport && <div className="modal-backdrop report-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedReport(null); }}>
         <section className="upload-modal report-detail-modal" role="dialog" aria-modal="true" aria-labelledby="report-detail-title">
           <div className="modal-heading"><div><span className="modal-icon"><FileText size={19} /></span><div><h2 id="report-detail-title">{selectedReport.title}</h2><p>Report details and attached document</p></div></div><div className="report-detail-heading-actions">{canEditReports && <button type="button" className="button button-secondary" onClick={() => setEditingReport(selectedReport)}><Pencil size={15} /> Edit report</button>}<button className="icon-button" aria-label="Close report details" onClick={() => setSelectedReport(null)}><X size={19} /></button></div></div>
           <dl className="report-detail-grid">
@@ -2639,17 +2681,17 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             </form> : <p className="report-comments-status" role="status">You are unassigned to this project. Commenting is disabled and will be regained when an admin assigns you again.</p>}
           </section>
         </section>
-      </div>}
-      {editingReport && <ReportEditModal
+      </div>}</AnimatedPresence>
+      <AnimatedPresence show={Boolean(editingReport)}>{editingReport && <ReportEditModal
         key={editingReport.id}
         report={editingReport}
         maxUploadBytes={maxUploadBytes}
         isSaving={isSavingReport}
         onClose={() => setEditingReport(null)}
         onSave={saveReportEdit}
-      />}
+      />}</AnimatedPresence>
 
-      {isProjectFormOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsProjectFormOpen(false); }}>
+      <AnimatedPresence show={isProjectFormOpen}>{isProjectFormOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsProjectFormOpen(false); }}>
         <section className="upload-modal project-modal" role="dialog" aria-modal="true" aria-labelledby="project-form-title">
           <div className="modal-heading">
             <div>
@@ -2699,9 +2741,9 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             </div>
           </form>
         </section>
-      </div>}
+      </div>}</AnimatedPresence>
 
-      {isManpowerFormOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsManpowerFormOpen(false); }}>
+      <AnimatedPresence show={isManpowerFormOpen}>{isManpowerFormOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsManpowerFormOpen(false); }}>
         <section className="upload-modal project-modal" role="dialog" aria-modal="true" aria-labelledby="manpower-form-title">
           <div className="modal-heading">
             <div>
@@ -2812,9 +2854,9 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             </div>
           </form>
         </section>
-      </div>}
+      </div>}</AnimatedPresence>
 
-      {transferPerson && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !transferringManpowerPunchId) setTransferPerson(null); }}>
+      <AnimatedPresence show={Boolean(transferPerson)}>{transferPerson && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !transferringManpowerPunchId) setTransferPerson(null); }}>
         <section className="upload-modal project-modal" role="dialog" aria-modal="true" aria-labelledby="project-transfer-title">
           <div className="modal-heading">
             <div>
@@ -2853,8 +2895,8 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             </div>
           </form>
         </section>
-      </div>}
-      {isBulkTransferOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isBulkTransferringManpower) setIsBulkTransferOpen(false); }}>
+      </div>}</AnimatedPresence>
+      <AnimatedPresence show={isBulkTransferOpen}>{isBulkTransferOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isBulkTransferringManpower) setIsBulkTransferOpen(false); }}>
         <section className="upload-modal project-modal" role="dialog" aria-modal="true" aria-labelledby="bulk-project-transfer-title">
           <div className="modal-heading">
             <div>
@@ -2894,8 +2936,8 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             </div>
           </form>
         </section>
-      </div>}
-      {passwordDialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closePasswordDialog(); }}>
+      </div>}</AnimatedPresence>
+      <AnimatedPresence show={Boolean(passwordDialog)}>{passwordDialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closePasswordDialog(); }}>
         <section className="upload-modal project-modal" role="dialog" aria-modal="true" aria-labelledby="password-dialog-title">
           <div className="modal-heading">
             <div>
@@ -2958,8 +3000,8 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             </div>
           </form>
         </section>
-      </div>}
-      {passwordDetails && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPasswordDetails(null); }}>
+      </div>}</AnimatedPresence>
+      <AnimatedPresence show={Boolean(passwordDetails)}>{passwordDetails && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPasswordDetails(null); }}>
         <section className="upload-modal project-modal" role="dialog" aria-modal="true" aria-labelledby="password-details-title">
           <div className="modal-heading">
             <div><span className="modal-icon"><Eye size={19} /></span><div><h2 id="password-details-title">Manpower account details</h2><p>{passwordDetails.person.name} · Punch ID {passwordDetails.person.punchId}</p></div></div>
@@ -2983,8 +3025,8 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             <div className="modal-footer"><span><ShieldCheck size={15} /> Only signed-in administrators can view this password</span><button type="button" className="button button-secondary" onClick={() => setPasswordDetails(null)}>Close</button></div>
           </div>
         </section>
-      </div>}
-      {projectManagerPerson && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !assigningProjectManagerPunchId) setProjectManagerPerson(null); }}>
+      </div>}</AnimatedPresence>
+      <AnimatedPresence show={Boolean(projectManagerPerson)}>{projectManagerPerson && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !assigningProjectManagerPunchId) setProjectManagerPerson(null); }}>
         <section className="upload-modal project-modal" role="dialog" aria-modal="true" aria-labelledby="project-manager-assignment-title">
           <div className="modal-heading">
             <div>
@@ -3017,7 +3059,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             </div>
           </form>
         </section>
-      </div>}
+      </div>}</AnimatedPresence>
     </div>
   );
 }
@@ -3833,8 +3875,8 @@ function ManpowerPage({
         </>}
       </section>
     </div>}
-    {projectManagerProjectsPerson && createPortal(
-      <div
+    {createPortal(
+      <AnimatedPresence show={Boolean(projectManagerProjectsPerson)}>{projectManagerProjectsPerson && <div
         className="modal-backdrop assigned-projects-backdrop"
         role="presentation"
         onMouseDown={(event) => {
@@ -3874,7 +3916,7 @@ function ManpowerPage({
             </div>
           </div>
         </section>
-      </div>,
+      </div>}</AnimatedPresence>,
       document.body,
     )}
   </section>;
