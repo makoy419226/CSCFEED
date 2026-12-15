@@ -1580,7 +1580,28 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
   const copyManpowerPunchId = async (punchId) => {
     try {
-      await navigator.clipboard.writeText(punchId);
+      if (typeof navigator.clipboard?.writeText === "function") {
+        await navigator.clipboard.writeText(punchId);
+      } else {
+        const textarea = document.createElement("textarea");
+        const previousFocus = document.activeElement;
+        textarea.value = punchId;
+        textarea.readOnly = true;
+        textarea.tabIndex = -1;
+        textarea.setAttribute("aria-hidden", "true");
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        try {
+          textarea.select();
+          if (!document.execCommand("copy")) {
+            throw new Error("Clipboard access is unavailable in this browser.");
+          }
+        } finally {
+          textarea.remove();
+          if (previousFocus instanceof HTMLElement) previousFocus.focus();
+        }
+      }
       setNotice(`Punch ID ${punchId} copied to clipboard.`);
     } catch (error) {
       setNotice(error instanceof Error
@@ -2534,7 +2555,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         </div>
       )}
 
-      {notice && <div className="toast" role="status"><Check size={17} /><span>{notice}</span><button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={16} /></button></div>}
+      {notice && <div className={`toast ${notice.startsWith("Unable to copy Punch ID") ? "toast-error" : ""}`} role={notice.startsWith("Unable to copy Punch ID") ? "alert" : "status"}>{notice.startsWith("Unable to copy Punch ID") ? <Info size={17} /> : <Check size={17} />}<span>{notice}</span><button aria-label="Dismiss message" onClick={() => setNotice("")}><X size={16} /></button></div>}
 
       <AnimatedPresence show={isNotificationCenterOpen}>{isNotificationCenterOpen && <div className="notification-center-presence">
         <button className="notification-center-backdrop" aria-label="Close notification center" onClick={() => setIsNotificationCenterOpen(false)} />

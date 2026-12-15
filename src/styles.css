@@ -509,6 +509,8 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .projects-help svg { flex: 0 0 auto; color: var(--brand-action); }
 .toast { position: fixed; z-index: 40; right: 24px; bottom: 24px; display: flex; max-width: min(460px, calc(100vw - 32px)); align-items: center; gap: 10px; padding: 13px 14px; border: 1px solid #dcebe3; border-radius: 8px; color: #4c685b; background: #fff; box-shadow: 0 10px 30px #1a2c401c; font-size: 12px; }
 .toast > svg { flex: 0 0 auto; color: #36a17a; }
+.toast.toast-error { border-color: #f0d7d4; color: #884d49; background: #fff8f7; }
+.toast.toast-error > svg { color: #c35c54; }
 .toast button { display: grid; width: 24px; height: 24px; flex: 0 0 auto; place-items: center; margin-left: 4px; border: 0; border-radius: 4px; color: #879487; background: transparent; }
 .modal-backdrop { position: fixed; z-index: 50; inset: 0; display: grid; overflow-y: auto; place-items: center; padding: 22px; background: #18263b80; backdrop-filter: blur(3px); animation: modal-backdrop-enter .16s ease-out both; }
 @keyframes modal-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
