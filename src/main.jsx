@@ -918,6 +918,18 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isNotificationCenterOpen) return undefined;
+    const closeNotificationCenter = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setIsNotificationCenterOpen(false);
+    };
+    window.addEventListener("keydown", closeNotificationCenter, true);
+    return () => window.removeEventListener("keydown", closeNotificationCenter, true);
+  }, [isNotificationCenterOpen]);
+
   const hasInvalidDateRange = Boolean(dateFromFilter && dateToFilter && dateFromFilter > dateToFilter);
   const matchingReports = useMemo(() => reports.filter((report) => {
     const fileNames = report.files?.map((file) => file.fileName).join(" ") || report.fileName;
