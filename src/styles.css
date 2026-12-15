@@ -378,7 +378,13 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .employee-track-record-filters { align-items: center; }
 .employee-track-record-clear-dates { min-height: 32px; }
 .employee-track-record-error { margin: 0 19px 14px; }
-.employee-track-record-reports { display: grid; gap: 8px; padding: 0 16px 16px; }
+.employee-track-record-table table { min-width: 760px; }
+.employee-track-record-table td { height: 58px; }
+.employee-track-record-table-title { max-width: 230px; overflow: hidden; padding: 0; border: 0; color: #354258; background: transparent; font-size: 11px; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.employee-track-record-table-title:hover { color: var(--brand-action); }
+.employee-track-record-table-description { max-width: 220px; overflow: hidden; color: #78859a; text-overflow: ellipsis; }
+.employee-track-record-table .employee-track-record-project { max-width: 150px; }
+.employee-track-record-mobile-cards { display: none; }
 .employee-track-record-report { display: grid; grid-template-columns: minmax(105px, .55fr) minmax(180px, 1.5fr) minmax(110px, .8fr) auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid #e8ecf1; border-radius: 8px; background: #fff; }
 .employee-track-record-report-date { display: flex; min-width: 0; align-items: flex-start; gap: 7px; color: #75849a; }
 .employee-track-record-report-date svg { flex: 0 0 auto; margin-top: 1px; color: var(--brand-action); }
@@ -649,7 +655,8 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
   .employee-track-record-people { max-height: 225px; }
   .employee-track-record-filters .date-filter { flex: 1 1 100%; }
   .employee-track-record-filters .date-filter input { width: auto; flex: 1; }
-  .employee-track-record-reports { padding-right: 12px; padding-left: 12px; }
+  .employee-track-record-table { display: none; }
+  .employee-track-record-mobile-cards { display: grid; gap: 8px; padding: 0 12px 12px; }
   .employee-track-record-report { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 11px; }
   .employee-track-record-report-title { grid-column: 1 / -1; }
   .employee-track-record-project { grid-column: 1; }

@@ -187,7 +187,7 @@ function getDailyReportTrend(reports, dateFrom, dateTo, historyReports = reports
   const end = requestedEnd || [latestReportDate, todayDate, start]
     .filter(Boolean)
     .reduce((latest, date) => date > latest ? date : latest);
-  if (end < start) return { average: 0, percentage: 0, reportingDays: 0, totalDays: 0, days: [] };
+  if (end < start) return { average: 0, reportCount: 0, totalDays: 0, days: [] };
 
   const startUtc = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
   const endUtc = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
@@ -199,8 +199,6 @@ function getDailyReportTrend(reports, dateFrom, dateTo, historyReports = reports
     reportCounts.set(report.date, (reportCounts.get(report.date) || 0) + 1);
   });
   const reportCount = [...reportCounts.values()].reduce((total, count) => total + count, 0);
-  const reportingDays = reportCounts.size;
-
   const chartStart = new Date(end);
   chartStart.setDate(chartStart.getDate() - 13);
   if (chartStart < start) chartStart.setTime(start.getTime());
@@ -212,8 +210,7 @@ function getDailyReportTrend(reports, dateFrom, dateTo, historyReports = reports
 
   return {
     average: reportCount / totalDays,
-    percentage: (reportingDays / totalDays) * 100,
-    reportingDays,
+    reportCount,
     totalDays,
     days,
   };
@@ -653,6 +650,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [projectManagerError, setProjectManagerError] = useState("");
   const [assigningProjectManagerPunchId, setAssigningProjectManagerPunchId] = useState(null);
   const [reportLogPerson, setReportLogPerson] = useState(null);
+  const [employeeReportsRequestId, setEmployeeReportsRequestId] = useState(0);
   const [employeeReports, setEmployeeReports] = useState([]);
   const [isEmployeeReportsLoading, setIsEmployeeReportsLoading] = useState(false);
   const [employeeReportsError, setEmployeeReportsError] = useState("");
@@ -953,7 +951,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
         if (active) setIsEmployeeReportsLoading(false);
       });
     return () => { active = false; };
-  }, [refreshVersion, reportLogPerson?.punchId]);
+  }, [employeeReportsRequestId, refreshVersion, reportLogPerson?.punchId]);
 
   useEffect(() => {
     const handleLogoutShortcut = (event) => {
@@ -1553,6 +1551,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const openEmployeeReportLog = (person) => {
     if (!isAdministrator) return;
     setReportLogPerson(person);
+    setEmployeeReportsRequestId((requestId) => requestId + 1);
     setEmployeeReports([]);
     setEmployeeReportsError("");
     setIsEmployeeReportsLoading(true);
@@ -3691,10 +3690,10 @@ function ManpowerPage({
           {selectedTrackRecordPerson && <div className="employee-track-record-summary" aria-label="Daily average report summary">
             <div><small>DAILY AVERAGE</small><strong>{isEmployeeReportsLoading || employeeReportsError || hasInvalidTrackRecordDates
               ? "—"
-              : `${employeeDailyReportTrend.percentage.toFixed(0)}%`}<span> of days</span></strong></div>
+              : employeeDailyReportTrend.average.toFixed(2)}<span> reports/day</span></strong></div>
             <span>{hasInvalidTrackRecordDates
               ? "Check date range"
-              : `${employeeDailyReportTrend.reportingDays} of ${employeeDailyReportTrend.totalDays} days had reports`}</span>
+              : `${employeeDailyReportTrend.reportCount} report${employeeDailyReportTrend.reportCount === 1 ? "" : "s"} across ${employeeDailyReportTrend.totalDays} day${employeeDailyReportTrend.totalDays === 1 ? "" : "s"}`}</span>
           </div>}
         </div>
         {selectedTrackRecordPerson && <>
@@ -3718,25 +3717,46 @@ function ManpowerPage({
           </div>
           {isEmployeeReportsLoading ? <div className="file-preview-message" role="status">Loading report history…</div>
             : employeeReportsError ? <p className="field-error employee-track-record-error" role="alert">{employeeReportsError}</p>
-              : filteredEmployeeReports.length ? <div className="employee-track-record-reports">
-                {filteredEmployeeReports.map((report) => <article className="employee-track-record-report" key={report.id}>
-                  <div className="employee-track-record-report-date"><CalendarDays size={16} /><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small>{formatTime(report.createdAt)}</small></time></div>
-                  <button type="button" className="employee-track-record-report-title" onClick={() => onOpenReport(report)}>
-                    <strong>{report.title}</strong><small>{report.description || "View report details"}</small>
-                  </button>
-                  <span className="employee-track-record-project"><BriefcaseBusiness size={14} />{report.projectName || "Project"}</span>
-                  <div className="employee-track-record-report-actions">
-                    <span>{report.files?.length || 1} file{(report.files?.length || 1) === 1 ? "" : "s"}</span>
-                    <button
-                      type="button"
-                      className="button button-secondary employee-track-record-view-report"
-                      aria-label={`View report details for ${report.title}`}
-                      aria-haspopup="dialog"
-                      onClick={() => onOpenReport(report)}
-                    ><Eye size={14} /> View report</button>
-                  </div>
-                </article>)}
-              </div> : <div className="employee-report-log-empty"><FileText size={21} /><strong>{employeeReports.length ? "No reports in this date range" : "No active reports"}</strong><span>{employeeReports.length ? "Try changing the calendar filters." : "This employee has no active reports in the current workspace."}</span></div>}
+              : filteredEmployeeReports.length ? <>
+                <div className="table-wrap employee-track-record-table">
+                  <table>
+                    <thead><tr><th>DATE</th><th>REPORT</th><th>DESCRIPTION</th><th>PROJECT</th><th>FILES</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                    <tbody>{filteredEmployeeReports.map((report) => <tr key={report.id}>
+                      <td className="date-cell" data-label="Date"><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatTime(report.createdAt)}</small></time></td>
+                      <td data-label="Report"><button type="button" className="employee-track-record-table-title" onClick={() => onOpenReport(report)}>{report.title}</button></td>
+                      <td className="employee-track-record-table-description" data-label="Description">{report.description || "—"}</td>
+                      <td data-label="Project"><span className="employee-track-record-project"><BriefcaseBusiness size={14} />{report.projectName || "Project"}</span></td>
+                      <td data-label="Files">{report.files?.length || 1}</td>
+                      <td className="report-action-cell"><button
+                        type="button"
+                        className="button button-secondary employee-track-record-view-report"
+                        aria-label={`View report details for ${report.title}`}
+                        aria-haspopup="dialog"
+                        onClick={() => onOpenReport(report)}
+                      ><Eye size={14} /> View</button></td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+                <div className="employee-track-record-mobile-cards">
+                  {filteredEmployeeReports.map((report) => <article className="employee-track-record-report" key={report.id}>
+                    <div className="employee-track-record-report-date"><CalendarDays size={16} /><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small>{formatTime(report.createdAt)}</small></time></div>
+                    <button type="button" className="employee-track-record-report-title" onClick={() => onOpenReport(report)}>
+                      <strong>{report.title}</strong><small>{report.description || "View report details"}</small>
+                    </button>
+                    <span className="employee-track-record-project"><BriefcaseBusiness size={14} />{report.projectName || "Project"}</span>
+                    <div className="employee-track-record-report-actions">
+                      <span>{report.files?.length || 1} file{(report.files?.length || 1) === 1 ? "" : "s"}</span>
+                      <button
+                        type="button"
+                        className="button button-secondary employee-track-record-view-report"
+                        aria-label={`View report details for ${report.title}`}
+                        aria-haspopup="dialog"
+                        onClick={() => onOpenReport(report)}
+                      ><Eye size={14} /> View report</button>
+                    </div>
+                  </article>)}
+                </div>
+              </> : <div className="employee-report-log-empty"><FileText size={21} /><strong>{employeeReports.length ? "No reports in this date range" : "No active reports"}</strong><span>{employeeReports.length ? "Try changing the calendar filters." : "This employee has no active reports in the current workspace."}</span></div>}
         </>}
       </section>
     </div>}
