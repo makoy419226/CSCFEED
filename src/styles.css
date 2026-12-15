@@ -405,6 +405,7 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .manpower-selection-toolbar > span strong { color: #354258; }
 .manpower-selection-toolbar .button { min-height: 32px; gap: 5px; padding: 0 9px; font-size: 10px; }
 .manpower-selection-checkbox { width: 15px; height: 15px; margin: 0; accent-color: var(--brand-action); }
+.manpower-mobile-cards { display: none; }
 .manpower-table { min-width: 1180px; }
 .manpower-table td { height: 52px; }
 .manpower-table .report-actions > * { flex: 0 0 auto; }
@@ -623,6 +624,7 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
   .summary-trend { font-size: 8px; }
 }
 @media (max-width: 760px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea { font-size: 16px; }
   .sidebar { transform: translateX(-100%); transition: transform .22s ease; }
   .sidebar.sidebar-open { transform: translateX(0); }
   .mobile-backdrop { position: fixed; z-index: 19; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: #14223970; clip: auto; clip-path: none; }
@@ -649,6 +651,26 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
   .mobile-report-cards { display: grid; gap: 12px; padding: 0 13px 13px; }
   .manpower-tabs { width: 100%; }
   .manpower-tab { min-width: 0; flex: 1; padding: 0 8px; font-size: 10px; }
+  .manpower-directory-table-wrap { display: none; }
+  .manpower-mobile-cards { display: grid; gap: 9px; padding: 0 12px 12px; }
+  .manpower-mobile-card { display: grid; min-width: 0; gap: 11px; padding: 12px; border: 1px solid #e8ecf1; border-radius: 9px; background: #fff; }
+  .manpower-mobile-card-heading { display: flex; min-width: 0; align-items: center; gap: 9px; }
+  .manpower-mobile-avatar { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 50%; color: var(--brand-action); background: var(--brand-blue-soft); font-size: 10px; font-weight: 700; }
+  .manpower-mobile-card-person { display: grid; min-width: 0; flex: 1; gap: 3px; }
+  .manpower-mobile-card-person strong { overflow-wrap: anywhere; color: #354258; font-size: 11px; }
+  .manpower-mobile-card-person small { color: #8995a6; font-size: 9px; }
+  .manpower-mobile-identity { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 9px; border-bottom: 1px solid #edf0f4; }
+  .manpower-mobile-card-details { display: grid; gap: 9px; }
+  .manpower-mobile-card-details > div { display: grid; grid-template-columns: 105px minmax(0, 1fr); align-items: center; gap: 8px; }
+  .manpower-mobile-card-details > div > small { color: #929eae; font-size: 8px; font-weight: 700; letter-spacing: .45px; }
+  .manpower-mobile-card-details > div > span { min-width: 0; color: #536177; font-size: 10px; }
+  .manpower-mobile-card .manpower-assigned-projects { display: flex; max-width: none; max-height: none; flex-wrap: wrap; gap: 4px; overflow: visible; }
+  .manpower-mobile-password { display: flex; align-items: center; gap: 5px; }
+  .manpower-mobile-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 9px; border-top: 1px solid #edf0f4; }
+  .manpower-mobile-empty { display: grid; justify-items: center; gap: 7px; padding: 22px 12px; color: #8995a6; text-align: center; }
+  .manpower-mobile-empty > svg { color: var(--brand-action); }
+  .manpower-mobile-empty > strong { color: #526077; font-size: 12px; }
+  .manpower-mobile-empty > span { font-size: 10px; }
   .employee-track-record-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .employee-track-record-heading { align-items: stretch; flex-direction: column; }
   .employee-track-record-summary { min-width: 0; }

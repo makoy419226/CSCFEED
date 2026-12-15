@@ -3523,7 +3523,7 @@ function ManpowerPage({
           <Trash2 size={15} />{isDeletingSelection ? "Deleting…" : "Delete selected"}
         </button>}
       </div>}
-      <div className="table-wrap">
+      <div className="table-wrap manpower-directory-table-wrap">
         <table className="manpower-table">
           <thead><tr>{canSelectAccounts && <th><span className="sr-only">Select account</span></th>}<th>PUNCH ID</th><th>EMPLOYEE NAME</th><th>DESIGNATION</th><th>ROLE</th><th>ASSIGNED PROJECTS</th><th>PROJECT MANAGER</th>{canManagePasswords && <th>PASSWORD</th>}<th>ACCOUNT</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
@@ -3635,6 +3635,79 @@ function ManpowerPage({
             {people.length === 0 && <tr><td className="empty-state" colSpan={8 + Number(canSelectAccounts) + Number(canManagePasswords)}><span className="empty-icon"><UsersRound size={20} /></span><strong>No manpower found</strong><span>Try a different search or add a manpower account.</span>{canAddAccounts && <button className="button button-secondary" onClick={onAdd}><Plus size={16} /> Add manpower</button>}</td></tr>}
           </tbody>
         </table>
+      </div>
+      <div className="manpower-mobile-cards" aria-label="Manpower accounts">
+        {people.map((person) => <article className="manpower-mobile-card" key={person.punchId}>
+          <div className="manpower-mobile-card-heading">
+            {canSelectAccounts && <input
+              type="checkbox"
+              className="manpower-selection-checkbox"
+              aria-label={`Select ${person.name}`}
+              checked={selectedIds.has(person.punchId)}
+              disabled={isDeletingSelection || isBulkTransferring}
+              onChange={(event) => onToggleSelection(person.punchId, event.target.checked)}
+              onDoubleClick={(event) => {
+                event.preventDefault();
+                onToggleSelection(person.punchId, false);
+              }}
+            />}
+            <span className="manpower-mobile-avatar">{person.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").slice(0, 2)}</span>
+            <div className="manpower-mobile-card-person"><strong>{person.name}</strong><small>{person.designation || "No designation"}</small></div>
+            <button type="button" className="download-button" aria-label={`View ${person.name}'s report log`} title="View report log" onClick={() => openTrackRecord(person)}><FileText size={15} /></button>
+          </div>
+          <div className="manpower-mobile-identity">
+            <span className="manpower-punch-id-cell"><span className="punch-id">{person.punchId}</span><button
+              type="button"
+              className="copy-punch-id-button"
+              aria-label={`Copy Punch ID ${person.punchId}`}
+              title="Copy Punch ID"
+              onClick={() => onCopyPunchId(person.punchId)}
+            ><Copy size={14} /></button></span>
+            {canManageAccountStatus
+              ? <button type="button" className={`directory-status ${person.active ? "" : "directory-status-inactive"}`} aria-label={`Mark ${person.name} ${person.active ? "inactive" : "active"}`} aria-pressed={person.active} onClick={() => onToggleActive(person)}><span />{person.active ? "Active" : "Inactive"}</button>
+              : <span className={`directory-status directory-status-static ${person.active ? "" : "directory-status-inactive"}`}><span />{person.active ? "Active" : "Inactive"}</span>}
+          </div>
+          <div className="manpower-mobile-card-details">
+            <div><small>ROLE</small><span>{person.adminAccess
+              ? <>Admin{person.adminBaseRole === "project_manager" && <span className="field-hint">Project Manager retained</span>}</>
+              : person.isProjectManager
+                ? <span className="project-manager-badge">Project Manager</span>
+                : "Employee"}</span></div>
+            <div><small>ASSIGNED PROJECTS</small><span>{person.employeeProjects?.length
+              ? <span className="manpower-assigned-projects" aria-label={`Projects assigned to ${person.name}`}>
+                {person.employeeProjects.map((project) => <span className="project-manager-badge" key={project.id}>{project.name}</span>)}
+              </span>
+              : person.projectName
+                ? <span className="project-manager-badge">{person.projectName}</span>
+                : <span className="project-manager-none">Unassigned</span>}</span></div>
+            {canAssignProjectManagers && <div><small>PROJECT MANAGER</small><span className="project-manager-assignment-cell">
+              {person.projectManagerProjects?.length ? <button
+                type="button"
+                className="project-manager-project-trigger"
+                aria-haspopup="dialog"
+                aria-label={`View assigned projects for ${person.name}`}
+                onClick={() => setProjectManagerProjectsPerson(person)}
+              >{person.projectManagerProjects.length} assigned project{person.projectManagerProjects.length === 1 ? "" : "s"}<ChevronDown size={13} aria-hidden="true" /></button> : person.isProjectManager && person.active
+                ? <button type="button" className="text-button project-manager-assign-button" aria-label={`Assign ${person.name}`} onClick={() => onAssignProjectManager(person)}>Assign</button>
+                : person.active && !person.adminAccess
+                  ? <button type="button" className="text-button project-manager-assign-button" aria-label={`Appoint ${person.name} as Project Manager`} disabled={updatingProjectManagerAccessPunchId !== null} onClick={() => onToggleProjectManagerAccess(person)}>Appoint</button>
+                  : <span className="project-manager-none">—</span>}
+            </span></div>}
+            {canManagePasswords && <div><small>PASSWORD</small><span className="manpower-mobile-password">
+              <span className={`directory-status directory-status-static ${person.passwordSet ? "" : "directory-status-inactive"}`}><span />{person.passwordSet ? "Set" : "Not set"}</span>
+              {person.passwordSet && <button type="button" className="download-button" aria-label={`View account details and password for ${person.name}`} title="View account details" onClick={() => onViewPassword(person)}><Eye size={15} /></button>}
+              {isSuperUser && <button type="button" className="download-button" aria-label={`${person.passwordSet ? "Reset" : "Set"} password for ${person.name}`} title={`${person.passwordSet ? "Reset" : "Set"} password`} onClick={() => onSetPassword(person)}><KeyRound size={15} /></button>}
+              {isSuperUser && person.adminAccess && person.passwordSet && <button type="button" className="download-button delete-account-button" aria-label={`Remove password for ${person.name}`} title="Remove password; allow Punch ID-only sign-in" onClick={() => onClearAdminPassword(person)}><Trash2 size={15} /></button>}
+            </span></div>}
+          </div>
+          <div className="manpower-mobile-account-actions">
+            {canTransferProjects && <button type="button" className="button button-secondary manpower-transfer-button" aria-label={`Assign projects to ${person.name}`} title="Update project assignments" disabled={transferringManpowerPunchId !== null || isDeletingSelection || isBulkTransferring} onClick={() => onTransferPerson(person)}><ArrowRightLeft size={14} /> Projects</button>}
+            {canEditAccounts && <button type="button" className="button button-secondary manpower-transfer-button" aria-label={`Edit ${person.name}`} onClick={() => onEdit(person)}><Pencil size={14} /> Edit</button>}
+            {canManageAdminRoles && <button type="button" className={`button ${person.adminAccess ? "button-danger" : "button-secondary"} manpower-transfer-button`} disabled={!person.active && !person.adminAccess} onClick={() => onToggleAdminAccess(person)} title={person.adminAccess ? "Revoke Admin and restore previous role" : "Grant full Admin access"}>{person.adminAccess ? "Revoke Admin" : "Grant Admin"}</button>}
+            {canDeleteAccounts && <button type="button" className="download-button delete-account-button" aria-label={`Delete ${person.adminAccess ? "administrator" : "employee"} ${person.name}`} title={`Delete ${person.adminAccess ? "administrator" : "employee"} account`} disabled={deletingManpowerPunchId !== null || isDeletingSelection || isBulkTransferring} onClick={() => onDeletePerson(person)}><Trash2 size={15} /></button>}
+          </div>
+        </article>)}
+        {people.length === 0 && <div className="manpower-mobile-empty"><UsersRound size={20} /><strong>No manpower found</strong><span>Try a different search or add a manpower account.</span>{canAddAccounts && <button className="button button-secondary" onClick={onAdd}><Plus size={16} /> Add manpower</button>}</div>}
       </div>
       <div className="table-footer"><span>Showing <strong>{people.length}</strong> of <strong>{total}</strong> accounts</span></div>
     </section>
