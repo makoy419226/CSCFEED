@@ -155,6 +155,11 @@ function formatDate(value) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(`${value}T12:00:00`));
 }
 
+function formatDateTime(value) {
+  if (!value) return "Time unavailable";
+  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "medium", hour12: true }).format(new Date(value));
+}
+
 async function apiRequest(url, { method = "GET", body } = {}) {
   const headers = {};
   const options = { method, credentials: "include", headers };
@@ -649,7 +654,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     : currentHour >= 12 && currentHour < 17
       ? "Good afternoon"
       : "Good evening";
-  const clockTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(clockNow);
+  const clockTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).format(clockNow);
   const clockDate = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(clockNow);
   const userInitials = currentUser.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
   const isAdministrator = user.role === "admin" || user.role === "super_admin";
@@ -2241,7 +2246,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                           <td className="report-description-cell" data-label="Description"><span>{report.description || "—"}</span></td>
                           <td data-label="Project"><span className={`project-tag tag-${project?.color}`}>{project?.shortName}</span></td>
                           {canManageProjectReports && <td data-label="Uploaded by"><span className="uploader"><span className="mini-avatar">{report.user.split(" ").map((part) => part[0]).join("")}</span>{report.user}</span></td>}
-                          <td className="date-cell" data-label="Date">{formatDate(report.date)}</td>
+                          <td className="date-cell" data-label="Date"><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatDateTime(report.createdAt)}</small></time></td>
                           <td data-label="Files"><span className="file-meta"><span>{report.files?.length > 1 ? `${report.files.length} files` : report.type}</span>{report.files?.length > 1 ? "Multiple" : report.fileSize}</span></td>
                           <td className="report-action-cell"><div className="report-actions">
                             <button className="download-button" aria-label={`Details for ${report.title}`} title="Report details" onClick={() => setSelectedReport(report)}><Info size={16} /></button>
@@ -2310,7 +2315,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             ) : summaryPopoverReports.length ? (
               summaryPopoverReports.map((report) => <button type="button" className="summary-popover-row" key={report.id} onClick={() => setSelectedReport(report)}>
                 <CalendarDays size={17} className="summary-popover-row-icon" />
-                <span className="summary-popover-row-copy"><strong>{report.title}</strong><small>{formatDate(report.date)} · {report.projectName || projects.find((project) => project.id === report.projectId)?.name || "Project"} · {report.files?.length || 1} file{(report.files?.length || 1) === 1 ? "" : "s"}</small></span>
+                <span className="summary-popover-row-copy"><strong>{report.title}</strong><small>{formatDate(report.date)} · {formatDateTime(report.createdAt)} · {report.projectName || projects.find((project) => project.id === report.projectId)?.name || "Project"} · {report.files?.length || 1} file{(report.files?.length || 1) === 1 ? "" : "s"}</small></span>
                 <Info size={16} />
               </button>)
             ) : (
@@ -2337,7 +2342,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                   <table className="employee-report-log-table">
                     <thead><tr><th>DATE</th><th>REPORT</th><th>PROJECT</th><th>FILES</th></tr></thead>
                     <tbody>{employeeReports.map((report) => <tr key={report.id}>
-                      <td className="date-cell">{formatDate(report.date)}</td>
+                      <td className="date-cell"><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatDateTime(report.createdAt)}</small></time></td>
                       <td><button className="report-copy report-open employee-report-log-title" onClick={() => setSelectedReport(report)}><strong>{report.title}</strong><small>{report.description || "View report details"}</small></button></td>
                       <td>{report.projectName}</td>
                       <td><button className="text-button employee-report-log-files" onClick={() => setSelectedReport(report)}>{report.files?.length || 1} · View</button></td>
@@ -2403,7 +2408,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           <div className="modal-heading"><div><span className="modal-icon"><FileText size={19} /></span><div><h2 id="report-detail-title">{selectedReport.title}</h2><p>Report details and attached document</p></div></div><div className="report-detail-heading-actions">{canEditReports && <button type="button" className="button button-secondary" onClick={() => setEditingReport(selectedReport)}><Pencil size={15} /> Edit report</button>}<button className="icon-button" aria-label="Close report details" onClick={() => setSelectedReport(null)}><X size={19} /></button></div></div>
           <dl className="report-detail-grid">
             <div><dt>Project</dt><dd>{selectedReport.projectName || projects.find((item) => item.id === selectedReport.projectId)?.name || "Project"}</dd></div>
-            <div><dt>Report date</dt><dd>{formatDate(selectedReport.date)}</dd></div>
+            <div><dt>Report date</dt><dd>{formatDate(selectedReport.date)}<small className="recorded-time">{formatDateTime(selectedReport.createdAt)}</small></dd></div>
             <div><dt>Uploaded by</dt><dd>{selectedReport.user}{selectedReport.designation && <span> · {selectedReport.designation}</span>}</dd></div>
             <div><dt>Attachments</dt><dd>{selectedReport.files?.length || 1} file{(selectedReport.files?.length || 1) === 1 ? "" : "s"}</dd></div>
             <div className="report-detail-description"><dt>Description</dt><dd>{selectedReport.description || "No description provided."}</dd></div>
@@ -2415,7 +2420,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             {isLoadingReportComments ? <p className="report-comments-status" role="status">Loading comments…</p>
               : reportComments.length ? filteredReportComments.length ? <ol className="report-comments-list">
                 {filteredReportComments.map((comment) => <li key={comment.id}>
-                  <div className="report-comment-author"><strong>{comment.authorName}</strong><span>{comment.authorDesignation ? `${comment.authorDesignation} · ` : ""}{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(comment.createdAt))}</span></div>
+                  <div className="report-comment-author"><strong>{comment.authorName}</strong><span>{comment.authorDesignation ? `${comment.authorDesignation} · ` : ""}{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true }).format(new Date(comment.createdAt))}</span></div>
                   <p>{comment.body}</p>
                 </li>)}
               </ol> : <p className="report-comments-status">No comments match that filter.</p> : !reportCommentsError && <p className="report-comments-status">No comments yet.</p>}
@@ -2838,7 +2843,7 @@ function MobileReportCard({ report, project, isAdministrator, canDelete, canMana
         <h3>{report.title}</h3>
         <span className={`project-tag tag-${project?.color}`}>{project?.name || report.projectName || "Project"}</span>
       </div>
-      <time dateTime={report.date}>{formatDate(report.date)}</time>
+      <time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatDateTime(report.createdAt)}</small></time>
     </div>
     <p className="mobile-report-description">{report.description || "No description provided."}</p>
     <p className="mobile-report-uploader"><span>Uploaded by</span><strong>{report.user}{report.designation ? ` · ${report.designation}` : ""}</strong></p>
@@ -3385,7 +3390,7 @@ function ManpowerPage({
       {transferLog.length ? <div className="table-wrap"><table className="manpower-table">
         <thead><tr><th>DATE</th><th>EMPLOYEE</th><th>PUNCH ID</th><th>FROM</th><th>TO</th><th>UPDATED BY</th></tr></thead>
         <tbody>{transferLog.map((entry) => <tr key={entry.id}>
-          <td>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.transferredAt))}</td>
+          <td>{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true }).format(new Date(entry.transferredAt))}</td>
           <td className="manpower-name">{entry.employeeName}</td>
           <td>{entry.employeePunchId}</td>
           <td>{entry.fromProjectName || "Unassigned"}</td>

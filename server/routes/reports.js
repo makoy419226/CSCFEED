@@ -77,6 +77,7 @@ function toReport(row, attachments = []) {
     user: row.uploaderName,
     designation: row.uploaderDesignation,
     date: row.reportDate,
+    createdAt: row.createdAt,
     fileName: files[0].fileName,
     fileSize: files[0].fileSize,
     fileSizeBytes: files[0].fileSizeBytes,
@@ -87,6 +88,9 @@ function toReport(row, attachments = []) {
 
 function createReportPdf(report, attachments) {
   return new Promise((resolve, reject) => {
+    const recordedAt = report.createdAt
+      ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "medium", hour12: true }).format(new Date(report.createdAt))
+      : "Time unavailable";
     const document = new PDFDocument({
       size: "A4",
       margin: 54,
@@ -117,11 +121,12 @@ function createReportPdf(report, attachments) {
     document.moveDown(0.8);
 
     const columns = [
-      { label: "REPORT ID", value: String(report.id), width: 53 },
-      { label: "PROJECT NAME", value: report.projectName, width: 91 },
-      { label: "TITLE", value: report.title, width: 87 },
-      { label: "DESCRIPTION", value: report.description || "No description provided.", width: 181 },
-      { label: "DATE OF REPORT", value: report.reportDate, width: 75 },
+      { label: "REPORT ID", value: String(report.id), width: 45 },
+      { label: "PROJECT NAME", value: report.projectName, width: 80 },
+      { label: "TITLE", value: report.title, width: 75 },
+      { label: "DESCRIPTION", value: report.description || "No description provided.", width: 130 },
+      { label: "DATE OF REPORT", value: report.reportDate, width: 72 },
+      { label: "TIME RECORDED", value: recordedAt, width: 85 },
     ];
     const tableX = document.x;
     const padding = 5;
@@ -308,6 +313,7 @@ async function listReports(db, identity, query, maxUploadBytes, ownerId = null) 
     uploaderName: reports.uploaderName,
     uploaderDesignation: reports.uploaderDesignation,
     reportDate: reports.reportDate,
+    createdAt: reports.createdAt,
     fileName: reports.fileName,
     fileSizeBytes: reports.fileSizeBytes,
   })
@@ -550,6 +556,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       uploaderName: reports.uploaderName,
       uploaderDesignation: reports.uploaderDesignation,
       reportDate: reports.reportDate,
+      createdAt: reports.createdAt,
       fileName: reports.fileName,
       storageKey: reports.storageKey,
       fileSizeBytes: reports.fileSizeBytes,
@@ -603,6 +610,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       uploaderName: reports.uploaderName,
       uploaderDesignation: reports.uploaderDesignation,
       reportDate: reports.reportDate,
+      createdAt: reports.createdAt,
       fileName: reports.fileName,
       storageKey: reports.storageKey,
       fileSizeBytes: reports.fileSizeBytes,
@@ -647,6 +655,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       uploaderName: reports.uploaderName,
       uploaderDesignation: reports.uploaderDesignation,
       reportDate: reports.reportDate,
+      createdAt: reports.createdAt,
       fileName: reports.fileName,
       storageKey: reports.storageKey,
       fileSizeBytes: reports.fileSizeBytes,
