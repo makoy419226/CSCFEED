@@ -345,6 +345,7 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .integration-note button { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; margin-left: auto; border: 0; color: var(--brand-action); background: transparent; font-size: 10px; font-weight: 600; }
 .projects-page { width: 100%; min-width: 0; }
 .projects-page .page-heading { margin-bottom: 20px; }
+.project-mobile-cards { display: none; }
 .project-list-table { min-width: 940px; }
 .project-list-table td { height: 58px; }
 .project-selection-checkbox { width: 15px; height: 15px; margin: 0; accent-color: var(--brand-action); }
@@ -674,6 +675,25 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
   .date-filter { flex: 0 0 auto; }
   .desktop-report-table { display: none; }
   .mobile-report-cards { display: grid; gap: 12px; padding: 0 13px 13px; }
+  .project-list-table-wrap { display: none; }
+  .project-mobile-cards { display: grid; gap: 9px; padding: 10px 12px 12px; }
+  .project-mobile-card { display: grid; min-width: 0; gap: 11px; padding: 12px; border: 1px solid #e8ecf1; border-radius: 9px; background: #fff; box-shadow: 0 2px 6px #1a2c4008; }
+  .project-mobile-card-heading { display: flex; min-width: 0; align-items: flex-start; gap: 9px; }
+  .project-mobile-card-heading > .project-selection-checkbox { flex: 0 0 auto; margin: 8px 1px 0 0; }
+  .project-mobile-name { display: flex; min-width: 0; flex: 1; align-items: center; gap: 9px; padding: 0; border: 0; color: inherit; background: transparent; text-align: left; }
+  .project-mobile-name > span:last-child { display: grid; min-width: 0; gap: 4px; }
+  .project-mobile-name strong { overflow-wrap: anywhere; color: #354258; font-size: 11px; font-weight: 650; }
+  .project-mobile-name small { color: #8995a6; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+  .project-mobile-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; padding: 10px 0; border-top: 1px solid #edf0f4; border-bottom: 1px solid #edf0f4; }
+  .project-mobile-details > div { display: grid; min-width: 0; gap: 4px; }
+  .project-mobile-details > div:first-child { grid-column: 1 / -1; }
+  .project-mobile-details small { color: #929eae; font-size: 8px; font-weight: 700; letter-spacing: .45px; }
+  .project-mobile-details > div > span { min-width: 0; color: #536177; font-size: 10px; overflow-wrap: anywhere; }
+  .project-mobile-actions { display: flex; justify-content: flex-end; gap: 6px; }
+  .project-mobile-empty { display: grid; justify-items: center; gap: 7px; padding: 22px 12px; color: #8995a6; text-align: center; }
+  .project-mobile-empty > svg { color: var(--brand-action); }
+  .project-mobile-empty > strong { color: #526077; font-size: 12px; }
+  .project-mobile-empty > span { font-size: 10px; }
   .manpower-tabs { width: 100%; }
   .manpower-tab { min-width: 0; flex: 1; padding: 0 8px; font-size: 10px; }
   .manpower-directory-table-wrap { display: none; }

@@ -3331,7 +3331,7 @@ function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEd
       <button type="button" className="button button-secondary" disabled={!selectedProjectIds.length} onClick={clearProjectSelection}>Clear selection</button>
     </div>
     <div className="report-section project-list-section">
-      <div className="table-wrap">
+      <div className="table-wrap project-list-table-wrap">
         <table className="project-list-table">
           <thead><tr><th><span className="sr-only">Select project</span></th><th>PROJECT</th><th>DESCRIPTION</th><th>PROJECT MANAGER</th><th>REPORTS</th><th>STATUS</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
@@ -3392,6 +3392,48 @@ function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEd
             {projectList.length === 0 && <tr><td className="empty-state" colSpan="7"><span className="empty-icon"><FolderKanban size={20} /></span><strong>No projects yet</strong><span>Create a project to start organizing reports.</span>{canCreate && <button type="button" className="button button-secondary" onClick={onCreate}><Plus size={16} /> New project</button>}</td></tr>}
           </tbody>
         </table>
+      </div>
+      <div className="project-mobile-cards" aria-label="Projects">
+        {projectList.map((project) => {
+          const count = Number(project.reportCount ?? reports.filter((report) => report.projectId === project.id).length);
+          return <article className="project-mobile-card" key={project.id}>
+            <div className="project-mobile-card-heading">
+              <input
+                type="checkbox"
+                className="project-selection-checkbox"
+                aria-label={`Select ${project.name}`}
+                checked={selectedProjectIds.includes(String(project.id))}
+                onChange={(event) => {
+                  const projectId = String(project.id);
+                  setSelectedProjectIds((current) => event.target.checked
+                    ? [...new Set([...current, projectId])]
+                    : current.filter((id) => id !== projectId));
+                }}
+                onDoubleClick={(event) => {
+                  event.preventDefault();
+                  setSelectedProjectIds((current) => current.filter((id) => id !== String(project.id)));
+                }}
+              />
+              <button type="button" className="project-mobile-name" onClick={() => onSelect(project.id)}>
+                <span className={`project-list-icon card-${project.color}`}><FolderKanban size={17} /></span>
+                <span><strong>{project.name}</strong><small>{project.description || "Construction project"}</small></span>
+              </button>
+            </div>
+            <div className="project-mobile-details">
+              <div><small>PROJECT MANAGER</small><span>{project.managerName || "Unassigned"}</span></div>
+              <div><small>REPORTS</small><span className="project-list-count"><FileText size={14} /> {count} {count === 1 ? "report" : "reports"}</span></div>
+              <div><small>STATUS</small><span className="project-list-status"><span className="trend-dot" /> Active</span></div>
+            </div>
+            {(canExport || canManage) && <div className="project-mobile-actions">
+              {canExport && <button type="button" className="download-button" aria-label={`Export ${project.name} reports`} title="Export reports ZIP" onClick={() => onExport(project)}><ArrowDownToLine size={15} /></button>}
+              {canManage && <>
+                <button type="button" className="download-button" aria-label={`Edit ${project.name}`} title="Edit project" onClick={() => onEdit(project)}><Pencil size={15} /></button>
+                <button type="button" className="download-button delete-account-button" aria-label={`Delete ${project.name}`} title="Delete project" onClick={() => onDelete(project)}><Trash2 size={15} /></button>
+              </>}
+            </div>}
+          </article>;
+        })}
+        {projectList.length === 0 && <div className="project-mobile-empty"><FolderKanban size={21} /><strong>No projects yet</strong><span>Create a project to start organizing reports.</span>{canCreate && <button type="button" className="button button-secondary" onClick={onCreate}><Plus size={16} /> New project</button>}</div>}
       </div>
     </div>
     <div className="projects-help"><ShieldCheck size={17} /><span>The Super User manages employee project assignments from the Manpower directory.</span></div>
