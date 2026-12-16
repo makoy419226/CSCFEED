@@ -96,6 +96,9 @@ export default function Login({ onLogin, serviceMessage = "" }) {
   if (isIntroPlaying) {
     return (
       <main className={`login-intro ${isIntroFadingOut ? "login-intro-exit" : ""}`} aria-label="CSC Feed introduction">
+        <video className="login-intro-backdrop" autoPlay muted playsInline loop preload="auto" aria-hidden="true" tabIndex={-1}>
+          <source src="/logo-animation.mp4" type="video/mp4" />
+        </video>
         <video
           className="login-intro-video"
           autoPlay

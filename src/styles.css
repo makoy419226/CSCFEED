@@ -52,8 +52,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .login-footnote { margin-top: 15px; color: #929eae; font-size: 10px; line-height: 1.5; }
 .login-spinner { animation: login-spin .8s linear infinite; }
 @keyframes login-spin { to { transform: rotate(360deg); } }
-.login-intro { position: fixed; z-index: 100; inset: 0; display: grid; height: 100vh; height: 100dvh; overflow: hidden; place-items: center; background: linear-gradient(100deg, #081624bd, #09152280 53%, #101a2d70), url("/login-background.png") 60% center / cover no-repeat; animation: login-intro-appear .3s ease both; }
-.login-intro-video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.login-intro { position: fixed; z-index: 100; inset: 0; display: grid; height: 100vh; height: 100dvh; overflow: hidden; place-items: center; background: #fff; animation: login-intro-appear .3s ease both; }
+.login-intro-backdrop { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.25); filter: blur(40px); opacity: .6; }
+.login-intro-video { position: relative; z-index: 1; display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1); mix-blend-mode: multiply; -webkit-mask-image: radial-gradient(ellipse 85% 72% at 50% 50%, #000 72%, transparent 100%); mask-image: radial-gradient(ellipse 85% 72% at 50% 50%, #000 72%, transparent 100%); clip-path: inset(0 0 3px); }
 .login-intro-exit { animation: login-intro-exit .2s ease both; pointer-events: none; }
 .login-intro-skip { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); min-height: 40px; padding: 0 15px; border: 1px solid #ffffff70; border-radius: 20px; color: white; background: #101a2dcc; font-size: 12px; font-weight: 600; }
 .login-intro-skip:hover { background: #26364ddd; }
@@ -789,7 +790,7 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
 }
 @media (max-width: 639px) {
   .login-intro { background: #fff; }
-  .login-intro-video { transform: scale(.9); }
+  .login-intro-video { object-fit: contain; transform: scale(1.56); -webkit-mask-image: radial-gradient(ellipse 90% 24% at 50% 50%, #000 60%, transparent 100%); mask-image: radial-gradient(ellipse 90% 24% at 50% 50%, #000 60%, transparent 100%); }
 }
 @media (max-width: 520px) {
   .page-heading { flex-direction: column; align-items: stretch; }
