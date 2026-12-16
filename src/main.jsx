@@ -12,6 +12,8 @@ import {
   Camera,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleHelp,
   Clock3,
   Copy,
@@ -24,6 +26,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Maximize2,
   Menu,
   Pencil,
   Plus,
@@ -253,10 +256,28 @@ function formatUploadLimit(bytes) {
 
 const reportFileAccept = ".bmp,.csv,.doc,.docx,.gif,.jpeg,.jpg,.pdf,.png,.rtf,.txt,.webp,.xls,.xlsx";
 const previewSizeLimit = 32 * 1024 * 1024;
+const imagePreviewExtensions = new Set([".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp"]);
+const inlinePreviewExtensions = new Set([
+  ...imagePreviewExtensions,
+  ".csv",
+  ".docx",
+  ".pdf",
+  ".rtf",
+  ".txt",
+  ".xlsx",
+]);
 const supportedReportExtensions = new Set(reportFileAccept.split(","));
 
 function getFileExtension(fileName) {
   return fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
+}
+
+function isInlinePreviewSupported(fileName) {
+  return inlinePreviewExtensions.has(getFileExtension(fileName));
+}
+
+function isImagePreview(fileName) {
+  return imagePreviewExtensions.has(getFileExtension(fileName));
 }
 
 function validateReportFiles(files, maxSize) {
@@ -280,7 +301,7 @@ function validateAdditionalReportFiles(files, maxSize) {
   return "";
 }
 
-function ReportFilePreview({ file, fileName, fileSizeBytes, reportId, fileId }) {
+function ReportFilePreview({ file, fileName, fileSizeBytes, reportId, fileId, onDownload }) {
   const [preview, setPreview] = useState({ kind: "loading" });
 
   useEffect(() => {
@@ -295,7 +316,7 @@ function ReportFilePreview({ file, fileName, fileSizeBytes, reportId, fileId }) 
 
     const load = async () => {
       try {
-        if ([".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp"].includes(extension)) {
+        if (imagePreviewExtensions.has(extension)) {
           objectUrl = file ? URL.createObjectURL(file) : `${remoteUrl}/preview`;
           if (active) setPreview({ kind: "image", url: objectUrl });
           return;
@@ -375,7 +396,10 @@ function ReportFilePreview({ file, fileName, fileSizeBytes, reportId, fileId }) 
   }, [file, fileName, fileSizeBytes, reportId, fileId]);
 
   if (preview.kind === "loading") return <div className="file-preview-message">Preparing preview…</div>;
-  if (preview.kind === "notice") return <div className="file-preview-message">{preview.message}</div>;
+  if (preview.kind === "notice") return <div className="file-preview-message file-preview-notice">
+    <span>{preview.message}</span>
+    {onDownload && <button type="button" className="button button-secondary" onClick={(event) => { event.stopPropagation(); onDownload(); }}><ArrowDownToLine size={14} /> Download file</button>}
+  </div>;
   if (preview.kind === "image") return <img className="file-preview-image" src={preview.url} alt={`Preview of ${fileName}`} />;
   if (preview.kind === "pdf") return <iframe className="file-preview-pdf" title={`Preview of ${fileName}`} src={preview.url} />;
   if (preview.kind === "text") return <pre className="file-preview-text">{preview.text}</pre>;
@@ -391,10 +415,104 @@ function ReportFilePreview({ file, fileName, fileSizeBytes, reportId, fileId }) 
   </div>;
 }
 
+function FullscreenPreviewModal({ fileName, closeOnOutsidePreview, onClose, children }) {
+  const closeButtonRef = useRef(null);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div className="fullscreen-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="fullscreen-preview-dialog" role="dialog" aria-modal="true" aria-label={`Full-screen preview of ${fileName}`}>
+        <div className="fullscreen-preview-heading">
+          <strong title={fileName}>{fileName}</strong>
+          <button ref={closeButtonRef} type="button" className="icon-button" aria-label="Close full-screen preview" onClick={onClose}><X size={19} /></button>
+        </div>
+        <div className="fullscreen-preview-stage" onClick={(event) => {
+          if (closeOnOutsidePreview && event.target === event.currentTarget) onClose();
+        }}>{children}</div>
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
+function FilePreviewCarousel({ files, ariaLabel, getFileKey, getFileName, renderPreview }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [fullScreenIndex, setFullScreenIndex] = useState(null);
+  const trackRef = useRef(null);
+  const closeFullScreen = useCallback(() => setFullScreenIndex(null), []);
+
+  useEffect(() => {
+    if (activeIndex >= files.length) setActiveIndex(Math.max(0, files.length - 1));
+  }, [activeIndex, files.length]);
+
+  const handleScroll = () => {
+    const track = trackRef.current;
+    if (!track || !track.clientWidth) return;
+    const nextIndex = Math.min(files.length - 1, Math.round(track.scrollLeft / track.clientWidth));
+    setActiveIndex((current) => current === nextIndex ? current : nextIndex);
+  };
+
+  const scrollToIndex = (index) => {
+    const track = trackRef.current;
+    if (!track) return;
+    track.scrollTo({ left: index * track.clientWidth, behavior: "smooth" });
+  };
+
+  return <div className="file-preview-carousel">
+    <div className="file-preview-carousel-toolbar">
+      <span>{activeIndex + 1} of {files.length} files</span>
+      {files.length > 1 && <div className="file-preview-carousel-controls">
+        <button type="button" className="icon-button" aria-label="Previous file preview" disabled={activeIndex === 0} onClick={() => scrollToIndex(activeIndex - 1)}><ChevronLeft size={16} /></button>
+        <button type="button" className="icon-button" aria-label="Next file preview" disabled={activeIndex === files.length - 1} onClick={() => scrollToIndex(activeIndex + 1)}><ChevronRight size={16} /></button>
+      </div>}
+    </div>
+    <div ref={trackRef} className="file-preview-carousel-track" role="region" aria-label={ariaLabel} tabIndex={0} onScroll={handleScroll}>
+      {files.map((file, index) => <section
+        className="file-preview-carousel-slide"
+        key={getFileKey(file, index)}
+        aria-label={`File ${index + 1} of ${files.length}: ${getFileName(file)}`}
+      >
+        <div className="file-preview-carousel-slide-heading">
+          <strong className="file-preview-carousel-title" title={getFileName(file)}>{getFileName(file)}</strong>
+          {isInlinePreviewSupported(getFileName(file)) && <button type="button" className="icon-button" aria-label={`Open ${getFileName(file)} full screen`} onClick={() => setFullScreenIndex(index)}><Maximize2 size={15} /></button>}
+        </div>
+        {Math.abs(index - activeIndex) <= 1
+          ? <div className={isInlinePreviewSupported(getFileName(file)) ? "file-preview-carousel-content file-preview-expandable" : "file-preview-carousel-content"} onClick={isInlinePreviewSupported(getFileName(file)) ? () => setFullScreenIndex(index) : undefined}>{renderPreview(file)}</div>
+          : <div className="file-preview-message">Scroll to this file to load its preview.</div>}
+      </section>)}
+    </div>
+    {fullScreenIndex !== null && files[fullScreenIndex] && <FullscreenPreviewModal
+      fileName={getFileName(files[fullScreenIndex])}
+      closeOnOutsidePreview={isImagePreview(getFileName(files[fullScreenIndex]))}
+      onClose={closeFullScreen}
+    >
+      {renderPreview(files[fullScreenIndex])}
+    </FullscreenPreviewModal>}
+  </div>;
+}
+
 function ReportAttachments({ report, onDownload }) {
   const files = report.files?.length ? report.files : [report];
-  const [previewIndex, setPreviewIndex] = useState(0);
-  const previewFile = files[previewIndex];
 
   return <div className="report-attachments">
     <div className="report-package-action">
@@ -405,19 +523,25 @@ function ReportAttachments({ report, onDownload }) {
       {files.map((file, index) => <div className="report-attachment-row" key={file.id || `${file.fileName}-${index}`}>
         <span className="file-icon"><FileText size={17} /></span>
         <div><strong>{file.fileName}</strong><small>{file.type} · {file.fileSize}</small></div>
-        <button type="button" className="button button-secondary" onClick={() => setPreviewIndex(index)}>Preview</button>
         <button type="button" className="button button-secondary" aria-label={`Download ${file.fileName}`} onClick={() => onDownload(report, file)}><ArrowDownToLine size={15} /> Download</button>
       </div>)}
     </div>
-    {previewFile && <div className="report-attachment-preview">
-      <strong className="report-preview-title">{previewFile.fileName}</strong>
-      <ReportFilePreview
-        fileName={previewFile.fileName}
-        fileSizeBytes={previewFile.fileSizeBytes}
-        reportId={report.id}
-        fileId={previewFile.id}
+    <div className="report-attachment-preview">
+      <FilePreviewCarousel
+        key={report.id}
+        files={files}
+        ariaLabel={`Previews for ${report.title}`}
+        getFileKey={(file, index) => file.id || `${file.fileName}-${index}`}
+        getFileName={(file) => file.fileName}
+        renderPreview={(file) => <ReportFilePreview
+          fileName={file.fileName}
+          fileSizeBytes={file.fileSizeBytes}
+          reportId={report.id}
+          fileId={file.id}
+          onDownload={() => onDownload(report, file)}
+        />}
       />
-    </div>}
+    </div>
   </div>;
 }
 
@@ -752,7 +876,6 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [passwordDetails, setPasswordDetails] = useState(null);
   const [form, setForm] = useState({ projectId: "", date: today, title: "", description: "" });
   const [selectedFiles, setSelectedFiles] = useState([]);
-  const [previewingUploadFile, setPreviewingUploadFile] = useState(null);
   const [isUploadConfirming, setIsUploadConfirming] = useState(false);
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
@@ -1107,7 +1230,6 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     });
     setSelectedFiles([]);
     setIsUploadConfirming(false);
-    setPreviewingUploadFile(null);
     if (fileInput.current) fileInput.current.value = "";
     if (cameraInput.current) cameraInput.current.value = "";
     setIsUploadOpen(true);
@@ -1671,7 +1793,6 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       setIsUploadOpen(false);
       setSelectedFiles([]);
       setIsUploadConfirming(false);
-      setPreviewingUploadFile(null);
       setNotice(isAdministrator
         ? "Report uploaded and shared with the project."
         : isProjectMember
@@ -2668,11 +2789,16 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                   {selectedFiles.map((file, index) => <div className="selected-file" key={`${file.name}-${file.size}-${file.lastModified}`}>
                     <FileText size={15} />
                     <div><strong>{file.name}</strong><small>{(file.size / (1024 * 1024)).toFixed(2)} MB</small></div>
-                    <button type="button" className="text-button" onClick={() => setPreviewingUploadFile(previewingUploadFile === file ? null : file)}>{previewingUploadFile === file ? "Hide preview" : "Preview"}</button>
-                    <button type="button" className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => { setSelectedFiles((items) => items.filter((_, fileIndex) => fileIndex !== index)); if (previewingUploadFile === file) setPreviewingUploadFile(null); }}><X size={15} /></button>
-                    {previewingUploadFile === file && <div className="selected-file-preview"><ReportFilePreview file={file} fileName={file.name} /></div>}
+                    <button type="button" className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => setSelectedFiles((items) => items.filter((_, fileIndex) => fileIndex !== index))}><X size={15} /></button>
                   </div>)}
                 </div>}
+                {selectedFiles.length > 0 && <FilePreviewCarousel
+                  files={selectedFiles}
+                  ariaLabel="Selected upload file previews"
+                  getFileKey={(file) => `${file.name}-${file.size}-${file.lastModified}`}
+                  getFileName={(file) => file.name}
+                  renderPreview={(file) => <ReportFilePreview file={file} fileName={file.name} />}
+                />}
                 {selectedFiles.length > 0 && validateReportFiles(selectedFiles, maxUploadBytes) && <span className="field-error" role="alert">{validateReportFiles(selectedFiles, maxUploadBytes)}</span>}
               </div>
               <div className="modal-footer"><span><ShieldCheck size={15} /> Shared with this project</span><div><button type="button" className="button button-secondary" onClick={() => setIsUploadOpen(false)} disabled={isUploading}>Cancel</button><button type="submit" className="button button-primary" disabled={!selectedFiles.length || Boolean(validateReportFiles(selectedFiles, maxUploadBytes)) || isUploading}><Upload size={16} /> Review upload</button></div></div>
