@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Eye, EyeOff, KeyRound, LoaderCircle, LogIn, UserRound } from "lucide-react";
+import { CircleAlert, Eye, EyeOff, KeyRound, LoaderCircle, LogIn, UserRound } from "lucide-react";
 
 function isJsonResponse(response) {
   return (response.headers.get("content-type") || "").toLowerCase().includes("application/json");
@@ -121,21 +121,25 @@ export default function Login({ onLogin, serviceMessage = "" }) {
   return (
     <main className="login-shell">
       <section className="login-card" aria-labelledby="login-title">
-        <img className="login-logo" src="/concord-header-mark.png" alt="Concord logo" />
-        <p className="login-company">CONCORD STARS CONTRACTING L.L.C.</p>
-        <p className="login-product">PROJECT REPORTS</p>
-        <div className="login-heading">
-          <h1 id="login-title">{isEmployee ? "Welcome back" : "Administrator sign-in"}</h1>
-          <p>{isEmployee ? "Sign in with your employee Punch ID." : "Use your administrator account to continue."}</p>
+        <div className="login-brand-panel">
+          <img className="login-logo" src="/concord-header-mark.png" alt="Concord logo" />
+          <p className="login-company">CONCORD STARS CONTRACTING L.L.C.</p>
+          <p className="login-product">PROJECT REPORTS</p>
+          <div className="login-heading">
+            <h1 id="login-title">{isEmployee ? "Welcome back" : "Administrator sign-in"}</h1>
+            <p>{isEmployee ? "Sign in with your employee Punch ID." : "Use your administrator account to continue."}</p>
+          </div>
         </div>
 
-        <form className="login-form" onSubmit={handleSubmit}>
+        <div className="login-form-panel">
+          <h2 className="login-signin-title">Sign in</h2>
+          <form className="login-form" onSubmit={handleSubmit}>
           {isEmployee ? (
             <>
             <label className="login-label" htmlFor="login-employee-id">
               Employee / Punch ID
               <span className="login-input-wrap">
-                <UserRound size={17} aria-hidden="true" />
+                <UserRound className="login-field-icon" size={17} aria-hidden="true" />
                 <input
                   autoFocus
                   id="login-employee-id"
@@ -157,7 +161,7 @@ export default function Login({ onLogin, serviceMessage = "" }) {
             <label className="login-label" htmlFor="login-employee-password">
               Password <span className="optional">(if you have set one)</span>
               <span className="login-input-wrap">
-                <KeyRound size={17} aria-hidden="true" />
+                <KeyRound className="login-field-icon" size={17} aria-hidden="true" />
                 <input
                   id="login-employee-password"
                   type={showPassword ? "text" : "password"}
@@ -176,7 +180,7 @@ export default function Login({ onLogin, serviceMessage = "" }) {
                   aria-pressed={showPassword}
                   onClick={() => setShowPassword((visible) => !visible)}
                 >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  {showPassword ? <EyeOff className="login-eye-icon" size={17} /> : <Eye className="login-eye-icon" size={17} />}
                 </button>
               </span>
               <small>Appointed Admin accounts continue to use Punch ID only.</small>
@@ -187,7 +191,7 @@ export default function Login({ onLogin, serviceMessage = "" }) {
               <label className="login-label" htmlFor="login-admin-username">
                 Administrator username
                 <span className="login-input-wrap">
-                  <UserRound size={17} aria-hidden="true" />
+                  <UserRound className="login-field-icon" size={17} aria-hidden="true" />
                   <input
                     autoFocus
                     id="login-admin-username"
@@ -206,7 +210,7 @@ export default function Login({ onLogin, serviceMessage = "" }) {
               <label className="login-label" htmlFor="login-admin-password">
                 Password
                 <span className="login-input-wrap">
-                  <KeyRound size={17} aria-hidden="true" />
+                  <KeyRound className="login-field-icon" size={17} aria-hidden="true" />
                   <input
                     id="login-admin-password"
                     type={showPassword ? "text" : "password"}
@@ -226,33 +230,39 @@ export default function Login({ onLogin, serviceMessage = "" }) {
                     aria-pressed={showPassword}
                     onClick={() => setShowPassword((visible) => !visible)}
                   >
-                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    {showPassword ? <EyeOff className="login-eye-icon" size={17} /> : <Eye className="login-eye-icon" size={17} />}
                   </button>
                 </span>
               </label>
             </>
           )}
 
-          {error && <p className="login-error" role="alert">{error}</p>}
+          {error && (
+            <div className="login-error" role="alert">
+              <CircleAlert className="login-error-icon" size={17} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
 
           <button className="button button-primary login-submit" type="submit" disabled={isLoading || (isEmployee ? !employeeId.trim() : !username.trim() || !password)}>
-            {isLoading ? <LoaderCircle size={17} className="login-spinner" /> : <LogIn size={17} />}
+            {isLoading ? <LoaderCircle size={17} className="login-spinner" /> : <LogIn size={17} className="login-action-icon" />}
             Sign in
           </button>
-        </form>
+          </form>
 
-        <button
-          className="login-mode-toggle"
-          type="button"
-          onClick={() => {
-            setMode(isEmployee ? "administrator" : "employee");
-            setPassword("");
-            setError("");
-          }}
-        >
-          {isEmployee ? "Administrator sign-in" : "Employee sign-in"}
-        </button>
-        <p className="login-footnote">Your reports stay private until the server confirms your account.</p>
+          <button
+            className="login-mode-toggle"
+            type="button"
+            onClick={() => {
+              setMode(isEmployee ? "administrator" : "employee");
+              setPassword("");
+              setError("");
+            }}
+          >
+            {isEmployee ? "Administrator sign-in" : "Employee sign-in"}
+          </button>
+          <p className="login-footnote">Your reports stay private until the server confirms your account.</p>
+        </div>
       </section>
     </main>
   );
