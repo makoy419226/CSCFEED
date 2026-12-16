@@ -787,6 +787,10 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
   .login-logo { width: 76px; height: 76px; }
   .login-heading h1 { font-size: 22px; }
 }
+@media (max-width: 639px) {
+  .login-intro { background: #fff; }
+  .login-intro-video { transform: scale(.9); }
+}
 @media (max-width: 520px) {
   .page-heading { flex-direction: column; align-items: stretch; }
   @media (max-width: 380px) {
