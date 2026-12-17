@@ -18,6 +18,7 @@ export const loginSchema = z.union([
   }).strict(),
   z.object({
     employeeId: punchId,
+    rememberMe: z.boolean().optional().default(false),
     password: z.string().min(1).max(72)
       .refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password is too long.")
       .optional(),
@@ -124,3 +125,34 @@ export const reportFormSchema = z.object({
 export const reportCommentSchema = z.object({
   body: z.string().trim().min(1).max(2000),
 }).strict();
+
+export const deviceIdParamsSchema = z.object({ deviceId: positiveId });
+export const sessionIdParamsSchema = z.object({ sessionId: positiveId });
+export const adminSessionParamsSchema = z.object({ punchId, sessionId: positiveId });
+export const adminRevokeAllParamsSchema = z.object({ punchId });
+export const deviceLabelSchema = z.object({
+  label: z.string().trim().max(80).nullable(),
+}).strict();
+export const adminDeviceQuerySchema = z.object({
+  employeeId: punchId,
+}).strict();
+export const loginActivityQuerySchema = z.object({
+  employeeId: punchId.optional(),
+  eventType: z.enum([
+    "login_success",
+    "login_failed",
+    "logout",
+    "session_renewal",
+    "employee_session_revocation",
+    "employee_revoke_others",
+    "admin_session_revocation",
+    "admin_revoke_all",
+  ]).optional(),
+  fromDate: z.iso.date().optional(),
+  toDate: z.iso.date().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).max(10000).default(0),
+}).refine(
+  (query) => !query.fromDate || !query.toDate || query.fromDate <= query.toDate,
+  { message: "Start date must be on or before end date." },
+);

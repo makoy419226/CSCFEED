@@ -25,6 +25,7 @@ import {
   Info,
   KeyRound,
   LayoutDashboard,
+  Laptop,
   LogOut,
   Maximize2,
   Menu,
@@ -40,6 +41,7 @@ import {
   X,
 } from "lucide-react";
 import Login from "./Login";
+import DevicesPage from "./DevicesPage";
 import "./styles.css";
 
 function formatInputDate(date) {
@@ -866,6 +868,8 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [highlightCommentId, setHighlightCommentId] = useState(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [deviceEmployeePunchId, setDeviceEmployeePunchId] = useState("");
+  const [activeManpowerTab, setActiveManpowerTab] = useState("directory");
   const [profileForm, setProfileForm] = useState({ displayName: user.name, currentPassword: "", newPassword: "", confirmPassword: "" });
   const [profileError, setProfileError] = useState("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -2299,6 +2303,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           </>}
           {isProjectManager && <button className={`nav-item ${activePage === "Reports" ? "nav-active" : ""}`} onClick={() => navigate("Reports")}><FileText size={18} /><span>Project reports</span><span className="nav-count">{reports.length}</span></button>}
           {isAdministrator && <button className={`nav-item ${activePage === "Manpower" ? "nav-active" : ""}`} onClick={() => navigate("Manpower")}><UsersRound size={18} /><span>Manpower</span><span className="nav-count">{manpower.length}</span></button>}
+          {!isAdministrator && <button className={`nav-item ${activePage === "Devices" ? "nav-active" : ""}`} onClick={() => navigate("Devices")}><Laptop size={18} /><span>My Devices & Sessions</span></button>}
           {isSuperUser && <button className={`nav-item ${activePage === "Settings" ? "nav-active" : ""}`} onClick={() => navigate("Settings")}><Settings size={18} /><span>Settings</span></button>}
         </nav>
 
@@ -2348,6 +2353,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             <span className={`topbar-page-icon topbar-page-icon-${activePage.toLowerCase()}`} aria-hidden="true">
               {activePage === "Projects" ? <FolderKanban size={17} />
                 : activePage === "Manpower" ? <UsersRound size={17} />
+                  : activePage === "Devices" ? <Laptop size={17} />
                   : activePage === "Settings" ? <Settings size={17} />
                     : activePage === "Reports" ? <FileText size={17} />
                       : <LayoutDashboard size={17} />}
@@ -2404,6 +2410,12 @@ function Workspace({ user, onLogout, onUserUpdated }) {
               people={filteredManpower}
               allPeople={manpower}
               total={manpower.length}
+              employees={manpower}
+              deviceEmployeePunchId={deviceEmployeePunchId}
+              currentPunchId={user.punchId}
+              onLogout={onLogout}
+              activeManpowerTab={activeManpowerTab}
+              setActiveManpowerTab={setActiveManpowerTab}
               query={manpowerSearch}
               reportLogPerson={reportLogPerson}
               employeeReports={employeeReports}
@@ -2445,7 +2457,20 @@ function Workspace({ user, onLogout, onUserUpdated }) {
               onTransferPerson={openProjectTransfer}
               onAssignProjectManager={openProjectManagerAssignment}
               onViewReports={openEmployeeReportLog}
+              onViewDevices={(person) => {
+                setDeviceEmployeePunchId(person.punchId);
+                setActiveManpowerTab("devices");
+                navigate("Manpower");
+              }}
               onOpenReport={setSelectedReport}
+            />
+          ) : activePage === "Devices" ? (
+            <DevicesPage
+              isAdministrator={isAdministrator}
+              employees={manpower}
+              initialEmployeeId={deviceEmployeePunchId}
+              currentPunchId={user.punchId}
+              onLogout={onLogout}
             />
           ) : activePage === "Settings" && isSuperUser ? (
             <AdminSettingsPage
@@ -3605,6 +3630,12 @@ function ManpowerPage({
   people,
   allPeople,
   total,
+  employees,
+  deviceEmployeePunchId,
+  currentPunchId,
+  onLogout,
+  activeManpowerTab,
+  setActiveManpowerTab,
   query,
   reportLogPerson,
   employeeReports,
@@ -3646,10 +3677,10 @@ function ManpowerPage({
   onTransferPerson,
   onAssignProjectManager,
   onViewReports,
+  onViewDevices,
   onOpenReport,
 }) {
   const [projectManagerProjectsPerson, setProjectManagerProjectsPerson] = useState(null);
-  const [activeManpowerTab, setActiveManpowerTab] = useState("directory");
   const [trackRecordPersonId, setTrackRecordPersonId] = useState("");
   const [isTrackRecordPopoverOpen, setIsTrackRecordPopoverOpen] = useState(false);
   const [isCompactTrackRecordView, setIsCompactTrackRecordView] = useState(false);
@@ -3755,8 +3786,11 @@ function ManpowerPage({
     <div className="manpower-tabs" role="tablist" aria-label="Manpower views">
       <button id="manpower-directory-tab" className={`manpower-tab ${activeManpowerTab === "directory" ? "manpower-tab-active" : ""}`} type="button" role="tab" aria-selected={activeManpowerTab === "directory"} aria-controls="manpower-directory-panel" onClick={() => { setActiveManpowerTab("directory"); setIsTrackRecordPopoverOpen(false); }}>Employee directory</button>
       <button id="manpower-track-record-tab" className={`manpower-tab ${activeManpowerTab === "track-record" ? "manpower-tab-active" : ""}`} type="button" role="tab" aria-selected={activeManpowerTab === "track-record"} aria-controls="manpower-track-record-panel" onClick={() => setActiveManpowerTab("track-record")}>Employee track record</button>
+      <button id="manpower-devices-tab" className={`manpower-tab ${activeManpowerTab === "devices" ? "manpower-tab-active" : ""}`} type="button" role="tab" aria-selected={activeManpowerTab === "devices"} aria-controls="manpower-devices-panel" onClick={() => { setActiveManpowerTab("devices"); setIsTrackRecordPopoverOpen(false); }}>Devices &amp; Sessions</button>
     </div>
-    {activeManpowerTab === "directory" ? <div id="manpower-directory-panel" role="tabpanel" aria-labelledby="manpower-directory-tab">
+    {activeManpowerTab === "devices" ? <div id="manpower-devices-panel" role="tabpanel" aria-labelledby="manpower-devices-tab">
+      <DevicesPage key={deviceEmployeePunchId} isAdministrator employees={employees} initialEmployeeId={deviceEmployeePunchId} currentPunchId={currentPunchId} onLogout={onLogout} pageTitle="Devices & Sessions" />
+    </div> : activeManpowerTab === "directory" ? <div id="manpower-directory-panel" role="tabpanel" aria-labelledby="manpower-directory-tab">
     <section className="report-section" aria-labelledby="manpower-list-heading">
       <div className="section-heading">
         <div><h2 id="manpower-list-heading">Employee directory</h2><p>{people.length} of {total} manpower accounts</p></div>
@@ -3871,6 +3905,7 @@ function ManpowerPage({
               <td>{canManageAccountStatus ? <button type="button" className={`directory-status ${person.active ? "" : "directory-status-inactive"}`} aria-label={`Mark ${person.name} ${person.active ? "inactive" : "active"}`} aria-pressed={person.active} onClick={() => onToggleActive(person)}><span />{person.active ? "Active" : "Inactive"}</button> : <span className={`directory-status directory-status-static ${person.active ? "" : "directory-status-inactive"}`}><span />{person.active ? "Active" : "Inactive"}</span>}</td>
               <td><div className="report-actions">
                 <button className="download-button" aria-label={`View ${person.name}'s report log`} title="View report log" onClick={() => openTrackRecord(person)}><FileText size={15} /></button>
+                <button className="download-button" aria-label={`View devices and sessions for ${person.name}`} title="Devices & sessions" onClick={() => onViewDevices(person)}><Laptop size={15} /></button>
                 {canTransferProjects && <button
                   type="button"
                   className="button button-secondary manpower-transfer-button"
@@ -3966,6 +4001,7 @@ function ManpowerPage({
             </span></div>}
           </div>
           <div className="manpower-mobile-account-actions">
+            <button type="button" className="button button-secondary manpower-transfer-button" aria-label={`View devices and sessions for ${person.name}`} onClick={() => onViewDevices(person)}><Laptop size={14} /> Devices</button>
             {canTransferProjects && <button type="button" className="button button-secondary manpower-transfer-button" aria-label={`Assign projects to ${person.name}`} title="Update project assignments" disabled={transferringManpowerPunchId !== null || isDeletingSelection || isBulkTransferring} onClick={() => onTransferPerson(person)}><ArrowRightLeft size={14} /> Projects</button>}
             {canEditAccounts && <button type="button" className="button button-secondary manpower-transfer-button" aria-label={`Edit ${person.name}`} onClick={() => onEdit(person)}><Pencil size={14} /> Edit</button>}
             {canManageAdminRoles && <button type="button" className={`button ${person.adminAccess ? "button-danger" : "button-secondary"} manpower-transfer-button`} disabled={!person.active && !person.adminAccess} onClick={() => onToggleAdminAccess(person)} title={person.adminAccess ? "Revoke Admin and restore previous role" : "Grant full Admin access"}>{person.adminAccess ? "Revoke Admin" : "Grant Admin"}</button>}

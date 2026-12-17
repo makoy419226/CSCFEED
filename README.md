@@ -47,6 +47,7 @@ If either saved local role password is rejected, `npm run dev:local` offers an i
 - Store and stream uploaded files from server-local storage.
 - Let the Super User download a complete database-and-files backup or restore a compatible archive after password confirmation.
 - View project cards and report counts.
+- Let employees remember a browser for a configurable period, review and revoke their own sessions, and label browser profiles. Admins can inspect employee sessions and a paginated login activity audit from the Manpower directory.
 
 ## Application architecture
 
@@ -68,6 +69,8 @@ Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`,
 
 The employee/admin login screens use a local Express API backed by PostgreSQL and Drizzle ORM. Vite proxies `/api/*` to that API on `127.0.0.1:5001`; set `CSCFEED_API_URL` if it runs elsewhere. The API issues opaque, database-backed, HttpOnly session cookies and fails closed if the database or migrations are unavailable.
 
+Employee sign-in includes an unchecked Remember me option. Normal sessions keep the existing 8-hour lifetime; remembered sessions default to 30 days and can be configured with `REMEMBER_ME_DAYS` (1–3650). Device entries group logins by a one-way hash of the browser user-agent and show parsed browser/OS estimates; this is not physical-device identification. Employees can manage sessions in **My Devices & Sessions**. Admins can open **Devices & Sessions** from a Manpower row or review the newest-first audit under **Login Activity**. Admin access follows the app's existing global Admin/Super User roles; no department-scoping model exists. Login activity contains minimal metadata and is append-only through the application.
+
 Copy `.env.example` to `.env` and set `DATABASE_URL` to the least-privilege runtime connection. The app uses PostgreSQL through this connection (the default local setup stores it in the local `cscfeed` database); a hosted PostgreSQL service such as Supabase is only involved if `DATABASE_URL` is explicitly configured to point there. Uploaded file contents are stored on the API server's filesystem under `UPLOAD_DIR`, not in Supabase Storage. For restore, the runtime database role also needs `UPDATE` permission on the `cscfeed` identity sequences; the local setup applies this grant automatically. Set `MIGRATION_DATABASE_URL` to a schema-owner connection for migration commands. In development, the API creates the initial Super User (`admin`, reserved Punch ID `0000`) with password `admin123` if it does not already exist. Set `BOOTSTRAP_ADMIN_PASSWORD` to override that initial password. This development default is weak and must never be used in production. Production requires `BOOTSTRAP_ADMIN_PASSWORD` with at least 12 characters and applies that configured password to the Super User at startup. Existing reserved admin accounts are upgraded to the protected Super User role at startup.
 
 Employee and Project Manager sign-in accepts a Punch ID and, when set, a password. Appointed Admins can browse and export all active reports, transfer employee project assignments, appoint and assign Project Managers, and create projects. They cannot change or delete accounts, passwords, existing projects, or reports. Only the Super User can grant or revoke Admin access, manage account settings, and change account details. The Super User account is protected from manpower edits and role changes. Employees can be assigned to multiple projects by an administrator and submit reports, comment, or browse/download reports across all of their assigned projects. Projects with reports cannot be deleted.
@@ -80,7 +83,7 @@ Apply the database schema with `psql`. Manpower accounts are device/database-spe
 
 ```powershell
 $env:MIGRATION_DATABASE_URL = "postgres://..."
-psql "$env:MIGRATION_DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -f .\database\migrations\001_core.sql -f .\database\migrations\002_admin_roles.sql -f .\database\migrations\003_account_and_report_deletion.sql -f .\database\migrations\004_project_managers.sql -f .\database\migrations\005_project_manager_appointments.sql -f .\database\migrations\006_manpower_transfer_log.sql -f .\database\migrations\007_delegated_admin_access.sql -f .\database\migrations\008_recoverable_password_view.sql -f .\database\migrations\009_report_comments.sql -f .\database\migrations\010_reporter_designations.sql -f .\database\migrations\011_employee_project_assignments.sql
+psql "$env:MIGRATION_DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -f .\database\migrations\001_core.sql -f .\database\migrations\002_admin_roles.sql -f .\database\migrations\003_account_and_report_deletion.sql -f .\database\migrations\004_project_managers.sql -f .\database\migrations\005_project_manager_appointments.sql -f .\database\migrations\006_manpower_transfer_log.sql -f .\database\migrations\007_delegated_admin_access.sql -f .\database\migrations\008_recoverable_password_view.sql -f .\database\migrations\009_report_comments.sql -f .\database\migrations\010_reporter_designations.sql -f .\database\migrations\011_employee_project_assignments.sql -f .\database\migrations\012_report_comment_notifications.sql -f .\database\migrations\013_report_upload_notifications.sql
 ```
 
 Apply the Drizzle-managed authentication tables after the core schema:
@@ -90,6 +93,8 @@ npm run db:migrate
 npm run db:studio
 npm run dev
 ```
+
+The local startup workflow applies `014_employee_devices_sessions.sql` after Drizzle creates the authentication tables. If applying migrations manually, run `npm run db:migrate` first, then run `psql "$env:MIGRATION_DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -f .\database\migrations\014_employee_devices_sessions.sql`.
 
 `npm run db:studio` opens Drizzle Studio on `127.0.0.1:4983` and uses `MIGRATION_DATABASE_URL` or `DATABASE_URL` from `.env`. The Drizzle auth schema is in `src/db/auth-schema.js`; the full ORM table definitions are in `src/db/schema.js`. Configuration is in `drizzle.config.js`, and generated migrations are stored in `database/drizzle`. Run migrations with the schema-owner URL. After changing a Drizzle-managed table, generate and review a migration with `npm run db:generate`, then apply it with `npm run db:migrate`.
 
@@ -105,6 +110,7 @@ GRANT USAGE ON SCHEMA cscfeed TO cscfeed_app;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA cscfeed TO cscfeed_app;
 GRANT SELECT, INSERT, UPDATE, DELETE
   ON cscfeed.accounts, cscfeed.auth_credentials, cscfeed.auth_sessions,
+     cscfeed.employee_devices, cscfeed.employee_login_activity,
      cscfeed.projects, cscfeed.reports, cscfeed.report_files
   TO cscfeed_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA cscfeed TO cscfeed_app;

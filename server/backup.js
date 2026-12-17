@@ -322,9 +322,11 @@ function getTableRowsInRestoreOrder(metadata) {
     ["projects", 1],
     ["account_project_assignments", 2],
     ["auth_credentials", 2],
+    ["employee_devices", 2],
     ["reports", 3],
     ["report_files", 4],
     ["manpower_transfers", 5],
+    ["employee_login_activity", 6],
   ]);
   return metadata
     .filter(({ name }) => name !== sessionTable)
@@ -337,6 +339,8 @@ export async function replaceDatabaseData(client, metadata, payload) {
     "account_project_assignments",
     "auth_credentials",
     "auth_sessions",
+    "employee_devices",
+    "employee_login_activity",
     "manpower_transfers",
     "projects",
     "report_files",
@@ -350,11 +354,13 @@ export async function replaceDatabaseData(client, metadata, payload) {
   await client.query('UPDATE cscfeed."accounts" SET project_id = NULL');
   await client.query('UPDATE cscfeed."projects" SET manager_id = NULL, created_by = NULL');
   const deleteOrder = [
+    "employee_login_activity",
     "report_files",
     "reports",
     "account_project_assignments",
     "manpower_transfers",
     sessionTable,
+    "employee_devices",
     "auth_credentials",
     "projects",
     "accounts",

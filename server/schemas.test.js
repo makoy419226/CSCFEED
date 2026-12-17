@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   adminProfileUpdateSchema,
+  loginSchema,
   manpowerAdminAccessSchema,
   manpowerSchema,
   projectManagerAssignmentSchema,
@@ -81,6 +82,13 @@ test("admin profile updates require the current password and validate optional n
   assert.equal(adminProfileUpdateSchema.safeParse({ ...base, newPassword: "short" }).success, false);
   assert.equal(adminProfileUpdateSchema.safeParse({ ...base, newPassword: "a".repeat(73) }).success, false);
   assert.equal(adminProfileUpdateSchema.safeParse({ displayName: "Admin" }).success, false);
+});
+
+test("Remember me is an optional boolean on employee login and is not accepted for admin credentials", () => {
+  assert.equal(loginSchema.safeParse({ employeeId: "1234" }).success, true);
+  assert.equal(loginSchema.safeParse({ employeeId: "1234", rememberMe: true }).success, true);
+  assert.equal(loginSchema.safeParse({ employeeId: "1234", rememberMe: "true" }).success, false);
+  assert.equal(loginSchema.safeParse({ username: "admin", password: "valid-password", rememberMe: true }).success, false);
 });
 
 test("manpower accounts cannot claim the reserved Super User Punch ID", () => {

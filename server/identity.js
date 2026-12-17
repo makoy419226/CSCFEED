@@ -1,5 +1,5 @@
-import { and, eq, gt } from "drizzle-orm";
-import { accountProjectAssignments, accounts, authCredentials, authSessions, projects } from "../src/db/schema.js";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { accountProjectAssignments, accounts, authCredentials, authSessions, employeeDevices, projects } from "../src/db/schema.js";
 import { HttpError, asyncRoute } from "./errors.js";
 import { createTokenHash } from "./session-cookie.js";
 
@@ -82,6 +82,8 @@ export async function resolveIdentity(db, token) {
       punchId: accounts.punchId,
       projectId: accounts.projectId,
       username: authCredentials.username,
+      sessionDeviceId: authSessions.deviceId,
+      sessionLastSeenAt: authSessions.lastSeenAt,
     })
     .from(authSessions)
     .innerJoin(accounts, eq(accounts.id, authSessions.accountId))
@@ -89,11 +91,26 @@ export async function resolveIdentity(db, token) {
     .where(and(
       eq(authSessions.tokenHash, createTokenHash(token)),
       gt(authSessions.expiresAt, new Date()),
+      isNull(authSessions.revokedAt),
       eq(accounts.active, true),
     ))
     .limit(1);
 
   if (!record) return null;
+  const lastSeenAt = record.sessionLastSeenAt instanceof Date
+    ? record.sessionLastSeenAt.getTime()
+    : Number.NaN;
+  if (Number.isFinite(lastSeenAt) && Date.now() - lastSeenAt >= 5 * 60 * 1000) {
+    const now = new Date();
+    await db.update(authSessions)
+      .set({ lastSeenAt: now })
+      .where(eq(authSessions.tokenHash, createTokenHash(token)));
+    if (record.sessionDeviceId) {
+      await db.update(employeeDevices)
+        .set({ lastSeenAt: now, updatedAt: now })
+        .where(eq(employeeDevices.id, record.sessionDeviceId));
+    }
+  }
   const projectManagerProjectIds = record.role === "project_manager"
     ? await listProjectManagerProjectIds(db, record.id)
     : [];

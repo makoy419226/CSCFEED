@@ -530,6 +530,11 @@ async function main() {
       throw error;
     }
     await runNpm(["run", "db:migrate"]);
+    const deviceSessionMigration = await readFile(
+      path.join(root, "database", "migrations", "014_employee_devices_sessions.sql"),
+      "utf8",
+    );
+    await migrationClient.query(deviceSessionMigration);
     await grantRuntimeAccess(migrationClient, process.env.DATABASE_URL);
   } finally {
     await migrationClient.end();

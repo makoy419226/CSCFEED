@@ -14,6 +14,7 @@ export default function Login({ onLogin, serviceMessage = "" }) {
   const [employeeId, setEmployeeId] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(serviceMessage);
@@ -42,7 +43,7 @@ export default function Login({ onLogin, serviceMessage = "" }) {
         credentials: "include",
         body: JSON.stringify(
           mode === "employee"
-            ? { employeeId, ...(password ? { password } : {}) }
+            ? { employeeId, rememberMe, ...(password ? { password } : {}) }
             : { username, password },
         ),
       });
@@ -184,6 +185,15 @@ export default function Login({ onLogin, serviceMessage = "" }) {
                 </button>
               </span>
               <small>Appointed Admin accounts continue to use Punch ID only.</small>
+            </label>
+            <label className="login-remember-me">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(event) => setRememberMe(event.target.checked)}
+              />
+              <span>Remember me</span>
+              <small>Keep this browser signed in for the configured remembered-session period.</small>
             </label>
             </>
           ) : (

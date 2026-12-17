@@ -116,6 +116,7 @@ export function createBackupRouter({ db, client, storageRoot }) {
         connection = await client.connect();
         await connection.query("BEGIN");
         transactionOpen = true;
+        await connection.query("SELECT set_config('cscfeed.allow_login_activity_restore', 'on', true)");
         const currentTables = await getBackupTableMetadata(connection);
         validateBackupPayload(payload, currentTables, extractedFiles);
         await replaceDatabaseData(connection, currentTables, payload);

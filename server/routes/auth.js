@@ -1,8 +1,10 @@
 import bcrypt from "bcryptjs";
 import express from "express";
 import rateLimit from "express-rate-limit";
-import { and, eq, lt, ne } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { accounts, authCredentials, authSessions } from "../../src/db/schema.js";
+import { createDeviceSessionsRouter, recordActivity, recordLoginSuccess } from "../device-sessions.js";
+import { requireSameOrigin } from "../csrf.js";
 import { asyncRoute, HttpError } from "../errors.js";
 import { listAccountProjectIds, listProjectManagerProjectIds, readSessionToken, requireIdentity, requireSuperUser, resolveIdentity, superUserRole } from "../identity.js";
 import {
@@ -52,7 +54,7 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
     return res.json({ success: true, user: identity });
   }));
 
-  router.post("/login", loginLimiter, validate(loginSchema), asyncRoute(async (req, res) => {
+  router.post("/login", loginLimiter, requireSameOrigin, validate(loginSchema), asyncRoute(async (req, res) => {
     const credentials = req.validated.body;
     let account;
 
@@ -75,6 +77,10 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
 
       if (!record || !record.active || record.role !== superUserRole
         || !(await bcrypt.compare(credentials.password, record.passwordHash))) {
+        await recordActivity(db, req, {
+          accountId: record?.id ?? null,
+          eventType: "login_failed",
+        });
         throw new HttpError(401, "Invalid administrator username or password.");
       }
       account = record;
@@ -97,14 +103,23 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
         .limit(1);
 
       if (!record || !["employee", "admin", "project_manager"].includes(record.role)) {
+        await recordActivity(db, req, { eventType: "login_failed" });
         throw new HttpError(401, "No active employee account matches that Punch ID.");
       }
       const passwordApplies = ["employee", "project_manager", "admin"].includes(record.role);
       if (passwordApplies && record.passwordHash) {
         if (!credentials.password || !(await bcrypt.compare(credentials.password, record.passwordHash))) {
+          await recordActivity(db, req, {
+            accountId: record.id,
+            eventType: "login_failed",
+          });
           throw new HttpError(401, "Invalid Punch ID or password.");
         }
       } else if (credentials.password) {
+        await recordActivity(db, req, {
+          accountId: record.id,
+          eventType: "login_failed",
+        });
         throw new HttpError(401, "Invalid Punch ID or password.");
       }
       account = record;
@@ -116,14 +131,10 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
     const projectIds = [...new Set([...assignedProjectIds, ...projectManagerProjectIds])];
 
     const token = createSessionToken();
-    const expiresAt = getSessionExpiry();
-    await db.delete(authSessions).where(lt(authSessions.expiresAt, new Date()));
-    await db.insert(authSessions).values({
-      tokenHash: createTokenHash(token),
-      accountId: account.id,
-      expiresAt,
-    });
-    setSessionCookie(res, token);
+    const rememberMe = "employeeId" in credentials && credentials.rememberMe;
+    const expiresAt = getSessionExpiry(rememberMe);
+    await recordLoginSuccess(db, req, account, token, expiresAt, rememberMe);
+    setSessionCookie(res, token, expiresAt);
 
     return res.json({
       success: true,
@@ -141,10 +152,25 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
     });
   }));
 
-  router.post("/logout", asyncRoute(async (req, res) => {
+  router.post("/logout", requireSameOrigin, asyncRoute(async (req, res) => {
     const token = readSessionToken(req);
     if (token) {
-      await db.delete(authSessions).where(eq(authSessions.tokenHash, createTokenHash(token)));
+      const [session] = await db.update(authSessions)
+        .set({ revokedAt: new Date(), revokeReason: "logout" })
+        .where(and(eq(authSessions.tokenHash, createTokenHash(token)), isNull(authSessions.revokedAt)))
+        .returning({
+          accountId: authSessions.accountId,
+          deviceId: authSessions.deviceId,
+          sessionId: authSessions.id,
+        });
+      if (session) {
+        await recordActivity(db, req, {
+          accountId: session.accountId,
+          deviceId: session.deviceId,
+          sessionId: session.sessionId,
+          eventType: "logout",
+        });
+      }
     }
     clearSessionCookie(res);
     return res.json({ success: true });
@@ -229,5 +255,6 @@ export function createAuthRouter({ db, ready, startupError = () => null }) {
     });
   }));
 
+  router.use(createDeviceSessionsRouter({ db }));
   return router;
 }

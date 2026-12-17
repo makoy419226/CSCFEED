@@ -16,6 +16,12 @@ export default defineConfig(({ mode }) => {
         "/api": {
           target: apiServerUrl,
           changeOrigin: true,
+          configure(proxy) {
+            proxy.on("proxyReq", (proxyReq, req) => {
+              proxyReq.setHeader("x-forwarded-host", req.headers.host || "");
+              proxyReq.setHeader("x-forwarded-proto", req.headers["x-forwarded-proto"] || (req.socket.encrypted ? "https" : "http"));
+            });
+          },
         },
       },
     },
