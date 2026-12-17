@@ -1420,6 +1420,27 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     setIsProjectFormOpen(true);
   };
 
+  const renameProject = async (project, name) => {
+    if (!isAdministrator) throw new Error("Administrator access is required.");
+    const normalizedName = name.trim();
+    if (projects.some((item) => String(item.id) !== String(project.id) && item.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase())) {
+      throw new Error("A project with this name already exists.");
+    }
+
+    const result = await apiRequest(`/api/projects/${encodeURIComponent(project.id)}/name`, {
+      method: "PATCH",
+      body: { name: normalizedName },
+    });
+    setProjects((items) => items.map((item) => String(item.id) === String(project.id) ? { ...item, name: result.data.name } : item));
+    setReports((items) => items.map((item) => String(item.projectId) === String(project.id) ? { ...item, projectName: result.data.name } : item));
+    setManpower((items) => items.map((person) => ({
+      ...person,
+      projectName: String(person.projectId) === String(project.id) ? result.data.name : person.projectName,
+      employeeProjects: (person.employeeProjects || []).map((item) => String(item.id) === String(project.id) ? { ...item, name: result.data.name } : item),
+      projectManagerProjects: (person.projectManagerProjects || []).map((item) => String(item.id) === String(project.id) ? { ...item, name: result.data.name } : item),
+    })));
+  };
+
   const submitProject = async (event) => {
     event.preventDefault();
     if (editingProject ? !isSuperUser : !isAdministrator) return;
@@ -2492,8 +2513,10 @@ function Workspace({ user, onLogout, onUserUpdated }) {
               onSelect={(id) => { setProjectFilter(id); navigate("Reports"); }}
               onCreate={() => openProjectForm()}
               onEdit={openProjectForm}
+              onRename={renameProject}
               onDelete={deleteProject}
               canCreate={isAdministrator}
+              canRename={isAdministrator}
               canManage={isSuperUser}
               canExport={canManageProjectReports}
               onExport={exportProjectReports}
@@ -3453,8 +3476,12 @@ function AdminSettingsPage({ profileForm, setProfileForm, profileError, isSaving
   </section>;
 }
 
-function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEdit, onDelete, canCreate, canManage, canExport, onExport }) {
+function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEdit, onRename, onDelete, canCreate, canRename, canManage, canExport, onExport }) {
   const [selectedProjectIds, setSelectedProjectIds] = useState([]);
+  const [editingProjectId, setEditingProjectId] = useState(null);
+  const [projectNameDraft, setProjectNameDraft] = useState("");
+  const [savingProjectName, setSavingProjectName] = useState(false);
+  const [projectNameError, setProjectNameError] = useState("");
   const clearProjectSelection = useCallback(() => setSelectedProjectIds([]), []);
   const allProjectIds = useMemo(() => projectList.map((project) => String(project.id)), [projectList]);
   const allProjectsSelected = allProjectIds.length > 0 && allProjectIds.every((id) => selectedProjectIds.includes(id));
@@ -3494,6 +3521,39 @@ function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEd
     window.addEventListener("keydown", handleSelectAllProjects);
     return () => window.removeEventListener("keydown", handleSelectAllProjects);
   }, [allProjectIds, allProjectsSelected, clearProjectSelection, projectList]);
+
+  const beginRename = (project) => {
+    setEditingProjectId(String(project.id));
+    setProjectNameDraft(project.name);
+    setProjectNameError("");
+  };
+  const cancelRename = () => {
+    setEditingProjectId(null);
+    setProjectNameDraft("");
+    setProjectNameError("");
+  };
+  const saveRename = async (project) => {
+    const name = projectNameDraft.trim();
+    if (name.length < 2 || name.length > 120) {
+      setProjectNameError("Project name must be between 2 and 120 characters.");
+      return;
+    }
+    if (projectList.some((item) => String(item.id) !== String(project.id) && item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      setProjectNameError("A project with this name already exists.");
+      return;
+    }
+    setSavingProjectName(true);
+    setProjectNameError("");
+    try {
+      await onRename(project, name);
+      cancelRename();
+    } catch (error) {
+      setProjectNameError(error instanceof Error ? error.message : "Unable to rename the project.");
+    } finally {
+      setSavingProjectName(false);
+    }
+  };
+  const isEditingProject = (project) => editingProjectId === String(project.id);
 
   return <section className="projects-page">
     <div className="page-heading">
@@ -3558,10 +3618,32 @@ function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEd
                     setSelectedProjectIds((current) => current.filter((id) => id !== String(project.id)));
                   }}
                 /></td>
-                <td><button type="button" className="project-list-name" onClick={(event) => { event.stopPropagation(); openProject(); }}>
+                <td><div className="project-list-name-cell">
                   <span className={`project-list-icon card-${project.color}`}><FolderKanban size={16} /></span>
-                  {project.name}
-                </button></td>
+                  {isEditingProject(project) ? <>
+                    <input
+                      className="project-name-input"
+                      aria-label={`Project name for ${project.name}`}
+                      value={projectNameDraft}
+                      maxLength={120}
+                      autoFocus
+                      disabled={savingProjectName}
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={(event) => setProjectNameDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        event.stopPropagation();
+                        if (event.key === "Enter") { event.preventDefault(); saveRename(project); }
+                        if (event.key === "Escape") cancelRename();
+                      }}
+                    />
+                    <button type="button" className="download-button" aria-label="Save project name" title="Save name" disabled={savingProjectName} onClick={(event) => { event.stopPropagation(); saveRename(project); }}><Check size={15} /></button>
+                    <button type="button" className="download-button" aria-label="Cancel project rename" title="Cancel" disabled={savingProjectName} onClick={(event) => { event.stopPropagation(); cancelRename(); }}><X size={15} /></button>
+                  </> : <>
+                    <button type="button" className="project-list-name" onClick={(event) => { event.stopPropagation(); openProject(); }}>{project.name}</button>
+                    {canRename && <button type="button" className="download-button project-rename-button" aria-label={`Rename ${project.name}`} title="Rename project" onClick={(event) => { event.stopPropagation(); beginRename(project); }}><Pencil size={14} /></button>}
+                  </>}
+                  {isEditingProject(project) && projectNameError && <span className="project-name-error" role="alert">{projectNameError}</span>}
+                </div></td>
                 <td><span className="project-list-description">{project.description || "Construction project"}</span></td>
                 <td>{project.managerName || <span className="project-manager-none">Unassigned</span>}</td>
                 <td><span className="project-list-count"><FileText size={14} /> {count} {count === 1 ? "report" : "reports"}</span></td>
@@ -3600,10 +3682,29 @@ function ProjectsPage({ projects: projectList, reports, onSelect, onCreate, onEd
                   setSelectedProjectIds((current) => current.filter((id) => id !== String(project.id)));
                 }}
               />
-              <button type="button" className="project-mobile-name" onClick={() => onSelect(project.id)}>
-                <span className={`project-list-icon card-${project.color}`}><FolderKanban size={17} /></span>
-                <span><strong>{project.name}</strong><small>{project.description || "Construction project"}</small></span>
-              </button>
+              <span className={`project-list-icon card-${project.color}`}><FolderKanban size={17} /></span>
+              {isEditingProject(project) ? <div className="project-mobile-rename-form">
+                <input
+                  className="project-name-input"
+                  aria-label={`Project name for ${project.name}`}
+                  value={projectNameDraft}
+                  maxLength={120}
+                  disabled={savingProjectName}
+                  onChange={(event) => setProjectNameDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") { event.preventDefault(); saveRename(project); }
+                    if (event.key === "Escape") cancelRename();
+                  }}
+                />
+                <button type="button" className="download-button" aria-label="Save project name" title="Save name" disabled={savingProjectName} onClick={() => saveRename(project)}><Check size={15} /></button>
+                <button type="button" className="download-button" aria-label="Cancel project rename" title="Cancel" disabled={savingProjectName} onClick={cancelRename}><X size={15} /></button>
+                {projectNameError && <span className="project-name-error" role="alert">{projectNameError}</span>}
+              </div> : <>
+                <button type="button" className="project-mobile-name" onClick={() => onSelect(project.id)}>
+                  <span><strong>{project.name}</strong><small>{project.description || "Construction project"}</small></span>
+                </button>
+                {canRename && <button type="button" className="download-button project-mobile-rename" aria-label={`Rename ${project.name}`} title="Rename project" onClick={() => beginRename(project)}><Pencil size={14} /></button>}
+              </>}
             </div>
             <div className="project-mobile-details">
               <div><small>PROJECT MANAGER</small><span>{project.managerName || "Unassigned"}</span></div>

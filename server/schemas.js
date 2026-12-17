@@ -54,6 +54,10 @@ export const projectSchema = z.object({
   color: z.enum(projectColors),
 });
 
+export const projectNameSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+}).strict();
+
 export const manpowerSchema = z.object({
   punchId: employeePunchId,
   name: z.string().trim().min(2).max(160),

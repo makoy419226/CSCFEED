@@ -438,8 +438,14 @@ tbody tr:hover:not(:has(.empty-state)) { background: #fbfcfe; }
 .project-list-row { background: var(--project-tint, #fff); }
 .project-list-row > td:first-child { border-left: 3px solid var(--project-accent, #cbd5e1); }
 .project-list-table tbody tr.project-list-row:hover:not(:has(.empty-state)) { background: var(--project-hover-tint, #f5f9fb); }
+.project-list-name-cell { display: flex; position: relative; min-width: 0; align-items: center; gap: 9px; }
 .project-list-name { display: inline-flex; min-width: 0; align-items: center; gap: 9px; padding: 0; border: 0; color: #354258; background: transparent; font-size: 11px; font-weight: 650; text-align: left; }
 .project-list-name:hover { color: var(--brand-action); }
+.project-rename-button { opacity: .65; }
+.project-list-row:hover .project-rename-button, .project-rename-button:focus-visible { opacity: 1; }
+.project-name-input { width: min(230px, 100%); min-width: 90px; min-height: 32px; padding: 5px 8px; border: 1px solid #cbd7e3; border-radius: 6px; color: #354258; background: #fff; font: inherit; }
+.project-name-error { flex-basis: 100%; color: #b42318; font-size: 10px; }
+.project-name-error[role="alert"] { position: absolute; top: calc(100% + 3px); left: 39px; z-index: 1; padding: 3px 6px; border-radius: 4px; background: #fff; box-shadow: 0 1px 5px #1a2c4020; }
 .project-list-icon { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; border-radius: 8px; }
 .card-blue { color: var(--brand-action); background: var(--brand-blue-soft); }.card-orange { color: #bd783b; background: #fff4e9; }.card-green { color: #378766; background: #eaf7f1; }.card-purple { color: #8062bf; background: #f2edfc; }
 .project-list-description { display: block; max-width: 460px; overflow: hidden; color: #929dad; text-overflow: ellipsis; }
@@ -774,6 +780,10 @@ button:hover .lucide-motion, .drop-zone:hover .lucide-motion { transform: transl
   .project-mobile-card { display: grid; min-width: 0; gap: 11px; padding: 12px; border: 1px solid var(--project-border, #e8ecf1); border-left: 3px solid var(--project-accent, #cbd5e1); border-radius: 9px; background: linear-gradient(110deg, var(--project-tint, #fff) 0%, #fff 72%); box-shadow: 0 2px 7px #1a2c400a; }
   .project-mobile-card-heading { display: flex; min-width: 0; align-items: flex-start; gap: 9px; }
   .project-mobile-card-heading > .project-selection-checkbox { flex: 0 0 auto; margin: 8px 1px 0 0; }
+  .project-mobile-rename { flex: 0 0 auto; }
+  .project-mobile-rename-form { display: flex; position: relative; align-items: center; gap: 6px; }
+  .project-mobile-rename-form .project-name-input { flex: 1; }
+  .project-mobile-rename-form .project-name-error { left: 0; top: calc(100% + 2px); }
   .project-mobile-name { display: flex; min-width: 0; flex: 1; align-items: center; gap: 9px; padding: 0; border: 0; color: inherit; background: transparent; text-align: left; }
   .project-mobile-name > span:last-child { display: grid; min-width: 0; gap: 4px; }
   .project-mobile-name strong { overflow-wrap: anywhere; color: #354258; font-size: 11px; font-weight: 650; }

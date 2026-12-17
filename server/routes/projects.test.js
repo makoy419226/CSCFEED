@@ -51,6 +51,67 @@ async function requestDelete(db, id = "17") {
   }
 }
 
+function createRenameDb(role = "admin", project = { id: 17, name: "Updated project", description: "", color: "blue" }) {
+  const updates = [];
+  return {
+    updates,
+    select() {
+      return {
+        from() { return this; },
+        innerJoin() { return this; },
+        leftJoin() { return this; },
+        where() { return this; },
+        orderBy() { return Promise.resolve([]); },
+        async limit() {
+          return [{
+            id: role === "super_admin" ? 1 : 2,
+            name: "Test User",
+            role,
+            punchId: role === "super_admin" ? "0000" : "1234",
+            username: role,
+            projectId: null,
+          }];
+        },
+      };
+    },
+    update(table) {
+      return {
+        set(values) {
+          updates.push({ table, values });
+          return {
+            where() {
+              return {
+                async returning() {
+                  return project ? [{ ...project, ...values }] : [];
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+}
+
+async function requestRename(db, body, id = "17") {
+  const app = express();
+  app.use(express.json());
+  app.use("/api/projects", createProjectsRouter({ db, ready: () => true }));
+  app.use(handleError);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  try {
+    const { port } = server.address();
+    return await fetch(`http://127.0.0.1:${port}/api/projects/${id}/name`, {
+      method: "PATCH",
+      headers: { cookie: "cscfeed_session=test-session", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+}
+
 test("project deletion returns the deleted project id", async () => {
   const response = await requestDelete(createDb({ deleted: [{ id: 17 }] }));
 
@@ -73,6 +134,30 @@ test("project deletion returns not found for an unknown project", async () => {
 
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { success: false, message: "Project not found." });
+});
+
+test("an administrator can rename a project without changing its other fields", async () => {
+  const db = createRenameDb();
+  const response = await requestRename(db, { name: "Updated project" });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.data.name, "Updated project");
+  assert.deepEqual(db.updates, [{ table: projects, values: { name: "Updated project" } }]);
+});
+
+test("the Super User can rename a project", async () => {
+  const response = await requestRename(createRenameDb("super_admin"), { name: "Updated project" });
+
+  assert.equal(response.status, 200);
+});
+
+test("employees cannot rename projects", async () => {
+  const db = createRenameDb("employee");
+  const response = await requestRename(db, { name: "Updated project" });
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(db.updates, []);
 });
 
 function createManagerDb({ project, manager, previous = null, role = "super_admin" }) {

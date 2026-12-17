@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { accounts, projects, reports } from "../../src/db/schema.js";
 import { asyncRoute, HttpError } from "../errors.js";
 import { hasAdminAccess, requireAdmin, requireIdentity, requireSuperUser, superUserRole } from "../identity.js";
-import { projectManagerAppointmentSchema, projectSchema, idParamsSchema } from "../schemas.js";
+import { projectManagerAppointmentSchema, projectNameSchema, projectSchema, idParamsSchema } from "../schemas.js";
 import { validate } from "../validation.js";
 
 function toProject(project) {
@@ -61,6 +61,16 @@ export function createProjectsRouter({ db, ready }) {
       createdBy: req.identity.id,
     }).returning());
     return res.status(201).json({ success: true, data: toProject(project) });
+  }));
+
+  router.patch("/:id/name", requireAdmin, validate(idParamsSchema, "params"), validate(projectNameSchema), asyncRoute(async (req, res) => {
+    const [project] = await db.update(projects)
+      .set({ name: req.validated.body.name })
+      .where(eq(projects.id, req.validated.params.id))
+      .returning();
+
+    if (!project) throw new HttpError(404, "Project not found.");
+    return res.json({ success: true, data: toProject(project) });
   }));
 
   router.put("/:id", requireSuperUser, validate(idParamsSchema, "params"), validate(projectSchema), asyncRoute(async (req, res) => {
