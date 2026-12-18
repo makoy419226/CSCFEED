@@ -608,6 +608,34 @@ function ReportAttachments({ report, onDownload }) {
   </div>;
 }
 
+function ReportFilesDialog({ report, onClose, onDownload, presencePhase }) {
+  const fileCount = report.files?.length || 1;
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape" || document.querySelector(".fullscreen-preview-dialog")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  return <div className={`modal-backdrop report-files-dialog-backdrop presence-${presencePhase}`} aria-hidden={presencePhase === "exit" ? true : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="upload-modal report-files-modal" role="dialog" aria-modal="true" aria-labelledby="report-files-title">
+        <div className="modal-heading">
+          <div>
+            <span className="modal-icon"><FileText size={19} /></span>
+            <div><h2 id="report-files-title">Report attachments</h2><p>{report.title} · {fileCount} {fileCount === 1 ? "file" : "files"}</p></div>
+          </div>
+          <button type="button" className="icon-button" aria-label="Close attachments" onClick={onClose}><X size={19} /></button>
+        </div>
+        <ReportAttachments report={report} onDownload={onDownload} />
+      </section>
+  </div>;
+}
+
 function CommentReactionsDialog({ comment, activeReaction, onClose, onFilterChange }) {
   const closeButtonRef = useRef(null);
   const reactions = comment.reactions || [];
@@ -1003,6 +1031,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [maxUploadBytes, setMaxUploadBytes] = useState(512 * 1024 * 1024);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [selectedReport, setSelectedReport] = useState(null);
+  const [attachmentReport, setAttachmentReport] = useState(null);
   const [reportComments, setReportComments] = useState([]);
   const [reportCommentSearch, setReportCommentSearch] = useState("");
   const [isLoadingReportComments, setIsLoadingReportComments] = useState(false);
@@ -1081,6 +1110,18 @@ function Workspace({ user, onLogout, onUserUpdated }) {
     isAdministrator
       || (selectedReport && accessibleProjectIds.has(String(selectedReport.projectId))),
   );
+  useEffect(() => {
+    if (!selectedReport || attachmentReport) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape"
+        || document.querySelector(".fullscreen-preview-dialog, .comment-reactions-dialog")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSelectedReport(null);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [attachmentReport, selectedReport]);
   const projectColors = ["blue", "orange", "green", "purple"];
   const projectOptions = [
     { id: "all", name: isProjectManager || (!isAdministrator && isProjectMember) ? "All assigned projects" : "All projects" },
@@ -2830,6 +2871,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                     canManage={canEditReports}
                     isSelected={selectedReportIds.includes(report.id)}
                     onOpen={() => setSelectedReport(report)}
+                    onShowAttachments={() => setAttachmentReport(report)}
                     onEdit={() => setEditingReport(report)}
                     onDownload={downloadReport}
                     onArchive={archiveReport}
@@ -2882,7 +2924,14 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                           <td data-label="Project"><span className={`project-tag tag-${project?.color}`}>{project?.shortName}</span></td>
                           {canManageProjectReports && <td data-label="Uploaded by"><span className="uploader"><span className="mini-avatar">{report.user.split(" ").map((part) => part[0]).join("")}</span>{report.user}</span></td>}
                           <td className="date-cell" data-label="Date"><time dateTime={report.createdAt || report.date}>{formatDate(report.date)}<small className="recorded-time">{formatTime(report.createdAt)}</small></time></td>
-                          <td data-label="Files"><span className="file-meta"><span>{report.files?.length > 1 ? `${report.files.length} files` : report.type}</span>{report.files?.length > 1 ? "Multiple" : report.fileSize}</span></td>
+                          <td data-label="Files"><button
+                            type="button"
+                            className="report-files-button"
+                            aria-label={`View ${report.files?.length || 1} ${report.files?.length === 1 ? "attachment" : "attachments"} for ${report.title}`}
+                            onClick={() => setAttachmentReport(report)}
+                          >
+                            <span className="file-meta"><span>{report.files?.length > 1 ? `${report.files.length} files` : report.type}</span>{report.files?.length > 1 ? "Multiple" : report.fileSize}</span><ChevronRight className="report-files-button-chevron" size={13} />
+                          </button></td>
                           <td className="report-action-cell"><div className="report-actions">
                             <button className="download-button" aria-label={`Details for ${report.title}`} title="Report details" onClick={() => setSelectedReport(report)}><Info size={16} /></button>
                             <button className="download-button" aria-label={`Download PDF and evidence ZIP for ${report.title}`} title="Download PDF and evidence ZIP" onClick={() => downloadReport(report)}><ArrowDownToLine size={17} /></button>
@@ -3059,7 +3108,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
 
       <AnimatedPresence show={Boolean(selectedReport)}>{selectedReport && <div className="modal-backdrop report-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedReport(null); }}>
         <section className="upload-modal report-detail-modal" role="dialog" aria-modal="true" aria-labelledby="report-detail-title">
-          <div className="modal-heading"><div><span className="modal-icon"><FileText size={19} /></span><div><h2 id="report-detail-title">{selectedReport.title}</h2><p>Report details and attached document</p></div></div><div className="report-detail-heading-actions">{canEditReports && <button type="button" className="button button-secondary" onClick={() => setEditingReport(selectedReport)}><Pencil size={15} /> Edit report</button>}<button className="icon-button" aria-label="Close report details" onClick={() => setSelectedReport(null)}><X size={19} /></button></div></div>
+          <div className="modal-heading"><div><span className="modal-icon"><FileText size={19} /></span><div><h2 id="report-detail-title">{selectedReport.title}</h2><p>Report details and attachments</p></div></div><div className="report-detail-heading-actions">{canEditReports && <button type="button" className="button button-secondary" onClick={() => setEditingReport(selectedReport)}><Pencil size={15} /> Edit report</button>}<button className="icon-button" aria-label="Close report details" onClick={() => setSelectedReport(null)}><X size={19} /></button></div></div>
           <section className="report-summary-card" aria-label="Report summary">
             <dl className="report-detail-grid">
               <div><dt>Project</dt><dd>{selectedReport.projectName || projects.find((item) => item.id === selectedReport.projectId)?.name || "Project"}</dd></div>
@@ -3095,6 +3144,11 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           </section>
         </section>
       </div>}</AnimatedPresence>
+      <AnimatedPresence show={Boolean(attachmentReport)}>{attachmentReport && <ReportFilesDialog
+        report={attachmentReport}
+        onClose={() => setAttachmentReport(null)}
+        onDownload={downloadReport}
+      />}</AnimatedPresence>
       <AnimatedPresence show={Boolean(editingReport)}>{editingReport && <ReportEditModal
         key={editingReport.id}
         report={editingReport}
@@ -3477,7 +3531,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   );
 }
 
-function MobileReportCard({ report, project, isAdministrator, canDelete, canManage, isSelected, onOpen, onEdit, onDownload, onArchive, onToggleSelection }) {
+function MobileReportCard({ report, project, isAdministrator, canDelete, canManage, isSelected, onOpen, onShowAttachments, onEdit, onDownload, onArchive, onToggleSelection }) {
   const attachments = report.files?.length ? report.files : [report];
 
   return <article
@@ -3509,16 +3563,15 @@ function MobileReportCard({ report, project, isAdministrator, canDelete, canMana
     </div>
     <p className="mobile-report-description">{report.description || "No description provided."}</p>
     <p className="mobile-report-uploader"><span>Uploaded by</span><strong>{report.user}{report.designation ? ` · ${report.designation}` : ""}</strong></p>
-    <section className="mobile-report-attachments" aria-label="Report attachments">
-      <div className="mobile-report-attachments-heading"><strong>Attachments</strong><span>{attachments.length} {attachments.length === 1 ? "file" : "files"}</span></div>
-      <div className="mobile-report-attachment-list">
-        {attachments.map((attachment, index) => <div className="mobile-report-attachment" key={attachment.id || `${attachment.fileName}-${index}`}>
-          <span className="mobile-report-attachment-type">{attachment.type || "FILE"}</span>
-          <span className="mobile-report-attachment-copy"><strong>{attachment.fileName}</strong><small>{attachment.fileSize || report.fileSize}</small></span>
-          <button type="button" className="mobile-attachment-download" onClick={() => onDownload(report, attachment)} aria-label={`Download ${attachment.fileName}`}><ArrowDownToLine size={15} /> Download</button>
-        </div>)}
-      </div>
-    </section>
+    <button
+      type="button"
+      className="mobile-report-attachments mobile-report-attachments-button"
+      aria-label={`View ${attachments.length} ${attachments.length === 1 ? "attachment" : "attachments"} for ${report.title}`}
+      onClick={onShowAttachments}
+    >
+      <span className="mobile-report-attachments-heading"><strong>Attachments</strong><span>{attachments.length} {attachments.length === 1 ? "file" : "files"}</span></span>
+      <span className="mobile-report-attachments-button-hint">Open file list and preview <ChevronRight size={15} /></span>
+    </button>
     <div className="mobile-report-card-actions">
       <button type="button" className="button button-secondary" onClick={onOpen}><Info size={15} /> Details</button>
       <button type="button" className="button button-primary" title="ZIP contains report.pdf and all evidence attachments" aria-label={`Download PDF and evidence ZIP for ${report.title}`} onClick={() => onDownload(report)}><ArrowDownToLine size={15} /> PDF + evidence ZIP</button>
