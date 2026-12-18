@@ -488,7 +488,7 @@ async function main() {
   await ensureLocalPasswordEncryptionKey();
 
   await startPostgresServiceIfStopped();
-  await assertDevelopmentPortsAvailable();
+  if (!prepareOnly) await assertDevelopmentPortsAvailable();
 
   if (isTemplateUrl(process.env.DATABASE_URL) || isTemplateUrl(process.env.MIGRATION_DATABASE_URL)) {
     await bootstrapLocalDatabase();
@@ -535,6 +535,16 @@ async function main() {
       "utf8",
     );
     await migrationClient.query(deviceSessionMigration);
+    const commentReactionMigration = await readFile(
+      path.join(root, "database", "migrations", "015_report_comment_reactions.sql"),
+      "utf8",
+    );
+    await migrationClient.query(commentReactionMigration);
+    const reactionNotificationMigration = await readFile(
+      path.join(root, "database", "migrations", "016_reaction_notifications.sql"),
+      "utf8",
+    );
+    await migrationClient.query(reactionNotificationMigration);
     await grantRuntimeAccess(migrationClient, process.env.DATABASE_URL);
   } finally {
     await migrationClient.end();

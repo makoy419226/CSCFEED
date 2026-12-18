@@ -8,6 +8,7 @@
     "dev": "node scripts/ensure-deps.js && node scripts/start-local-dev.js",
     "start:local": "node scripts/ensure-deps.js && node scripts/start-local.js",
     "dev:local": "npm run dev",
+    "db:prepare:local": "node scripts/start-local-dev.js --prepare-only",
     "admin:doctor": "node scripts/admin-doctor.js",
     "dev:stack": "concurrently -k -n api,web \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "node --watch-path=server --watch-path=src/db --watch-preserve-output server/index.js",

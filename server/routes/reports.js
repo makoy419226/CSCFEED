@@ -17,7 +17,16 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { accounts, projects, reportCommentNotifications, reportComments, reportFiles, reports } from "../../src/db/schema.js";
+import {
+  accounts,
+  projects,
+  reportCommentNotifications,
+  reportComments,
+  reportCommentReactions,
+  reportFiles,
+  reports,
+} from "../../src/db/schema.js";
+import { reportCommentReactionEmojis } from "../../src/comment-reactions.js";
 import { asyncRoute, HttpError } from "../errors.js";
 import {
   canManageProjectReports,
@@ -45,6 +54,8 @@ import {
   punchIdParamsSchema,
   reportBulkDeleteSchema,
   reportCommentSchema,
+  reportCommentReactionParamsSchema,
+  reportCommentReactionSchema,
   reportEditSchema,
   reportFileParamsSchema,
   reportFormSchema,
@@ -372,6 +383,52 @@ function canCommentOnReport(identity, projectId) {
   return new Set(projectIds).has(String(projectId));
 }
 
+function groupCommentReactions(rows, accountId) {
+  const grouped = new Map();
+  for (const row of rows) {
+    const commentId = String(row.commentId);
+    if (!grouped.has(commentId)) grouped.set(commentId, new Map());
+    const reactions = grouped.get(commentId);
+    const existing = reactions.get(row.reaction);
+    if (existing) {
+      existing.count += 1;
+      existing.reactedByMe ||= String(row.accountId) === String(accountId);
+      existing.reactors.push({ name: row.accountName });
+    } else {
+      reactions.set(row.reaction, {
+        reaction: row.reaction,
+        count: 1,
+        reactedByMe: String(row.accountId) === String(accountId),
+        reactors: [{ name: row.accountName }],
+      });
+    }
+  }
+  return new Map([...grouped].map(([commentId, reactions]) => [
+    commentId,
+    reportCommentReactionEmojis
+      .filter((reaction) => reactions.has(reaction))
+      .map((reaction) => reactions.get(reaction)),
+  ]));
+}
+
+async function findVisibleComment(db, reportId, commentId, identity) {
+  const [comment] = await db.select({
+    id: reportComments.id,
+    authorId: reportComments.authorId,
+  })
+    .from(reportComments)
+    .innerJoin(reports, eq(reports.id, reportComments.reportId))
+    .where(and(
+      eq(reportComments.id, commentId),
+      eq(reportComments.reportId, reportId),
+      isNull(reports.archivedAt),
+      ...reportOwnerFilters(identity),
+    ))
+    .limit(1);
+  if (!comment) throw new HttpError(404, "Comment not found.");
+  return comment;
+}
+
 async function createProjectNotifications(database, { projectId, excludedAccountId, reportId, commentId = null, notificationType }) {
   const recipientResult = await database.execute(sql`
     SELECT DISTINCT account.id
@@ -419,6 +476,8 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       reportDate: reports.reportDate,
       authorName: reportComments.authorName,
       authorDesignation: reportComments.authorDesignation,
+      actorName: reportCommentNotifications.actorName,
+      reaction: reportCommentNotifications.reaction,
       body: reportComments.body,
       commentCreatedAt: reportComments.createdAt,
       uploaderName: reports.uploaderName,
@@ -448,8 +507,10 @@ export function createReportsRouter({ db, maxUploadBytes }) {
         reportDate: row.reportDate,
         authorName: row.authorName || row.uploaderName,
         authorDesignation: row.authorDesignation,
+        actorName: row.actorName,
+        reaction: row.reaction,
         body: row.body || row.reportDescription,
-        createdAt: row.commentCreatedAt || row.createdAt,
+        createdAt: row.notificationType === "reaction" ? row.createdAt : row.commentCreatedAt || row.createdAt,
         readAt: row.readAt,
       })),
     });
@@ -562,6 +623,18 @@ export function createReportsRouter({ db, maxUploadBytes }) {
       .from(reportComments)
       .where(eq(reportComments.reportId, reportId))
       .orderBy(asc(reportComments.createdAt), asc(reportComments.id));
+    const reactionRows = comments.length
+      ? await db.select({
+        commentId: reportCommentReactions.commentId,
+        accountId: reportCommentReactions.accountId,
+        reaction: reportCommentReactions.reaction,
+        accountName: accounts.fullName,
+      })
+        .from(reportCommentReactions)
+        .innerJoin(accounts, eq(accounts.id, reportCommentReactions.accountId))
+        .where(inArray(reportCommentReactions.commentId, comments.map((comment) => comment.id)))
+      : [];
+    const reactionsByComment = groupCommentReactions(reactionRows, req.identity.id);
     return res.json({
       success: true,
       data: comments.map((comment) => ({
@@ -570,6 +643,7 @@ export function createReportsRouter({ db, maxUploadBytes }) {
         authorDesignation: comment.authorDesignation,
         body: comment.body,
         createdAt: comment.createdAt,
+        reactions: reactionsByComment.get(String(comment.id)) || [],
       })),
     });
   }));
@@ -623,8 +697,69 @@ export function createReportsRouter({ db, maxUploadBytes }) {
         authorDesignation: comment.authorDesignation,
         body: comment.body,
         createdAt: comment.createdAt,
+        reactions: [],
       },
     });
+  }));
+
+  router.put("/:id/comments/:commentId/reactions", validate(reportCommentReactionParamsSchema, "params"), validate(reportCommentReactionSchema), asyncRoute(async (req, res) => {
+    const { id: reportId, commentId } = req.validated.params;
+    const comment = await findVisibleComment(db, reportId, commentId, req.identity);
+    const { reaction, active } = req.validated.body;
+    const updateReaction = async (database) => {
+      if (active) {
+        await database.insert(reportCommentReactions)
+          .values({ commentId, accountId: req.identity.id, reaction })
+          .onConflictDoNothing();
+        if (comment.authorId && String(comment.authorId) !== String(req.identity.id)) {
+          await database.insert(reportCommentNotifications)
+            .values({
+              accountId: comment.authorId,
+              reportId,
+              commentId,
+              notificationType: "reaction",
+              actorName: req.identity.name,
+              reaction,
+            })
+            .onConflictDoUpdate({
+              target: [
+                reportCommentNotifications.accountId,
+                reportCommentNotifications.commentId,
+                reportCommentNotifications.notificationType,
+              ],
+              targetWhere: sql`${reportCommentNotifications.commentId} IS NOT NULL`,
+              set: {
+                actorName: req.identity.name,
+                reaction,
+                createdAt: new Date(),
+                readAt: null,
+              },
+            });
+        }
+      } else {
+        await database.delete(reportCommentReactions)
+          .where(and(
+            eq(reportCommentReactions.commentId, commentId),
+            eq(reportCommentReactions.accountId, req.identity.id),
+            eq(reportCommentReactions.reaction, reaction),
+          ));
+      }
+
+      const reactionRows = await database.select({
+        commentId: reportCommentReactions.commentId,
+        accountId: reportCommentReactions.accountId,
+        reaction: reportCommentReactions.reaction,
+        accountName: accounts.fullName,
+      })
+        .from(reportCommentReactions)
+        .innerJoin(accounts, eq(accounts.id, reportCommentReactions.accountId))
+        .where(eq(reportCommentReactions.commentId, commentId));
+      return groupCommentReactions(reactionRows, req.identity.id).get(String(commentId)) || [];
+    };
+    const reactions = typeof db.transaction === "function"
+      ? await db.transaction(updateReaction)
+      : await updateReaction(db);
+    return res.json({ success: true, data: reactions });
   }));
 
   router.get("/by-uploader/:punchId", requireAdmin, validate(punchIdParamsSchema, "params"), validate(reportQuerySchema, "query"), asyncRoute(async (req, res) => {

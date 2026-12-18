@@ -1,6 +1,7 @@
 import {
   bigint,
   boolean,
+  check,
   date,
   index,
   pgSchema,
@@ -113,9 +114,25 @@ export const reportComments = cscfeed.table("report_comments", {
   index("report_comments_report_created_idx").on(table.reportId, table.createdAt),
 ]);
 
+export const reportCommentReactions = cscfeed.table("report_comment_reactions", {
+  commentId: bigint("comment_id", { mode: "number" })
+    .notNull()
+    .references(() => reportComments.id, { onDelete: "cascade" }),
+  accountId: bigint("account_id", { mode: "number" })
+    .notNull()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  reaction: text("reaction").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.commentId, table.accountId, table.reaction] }),
+  check("report_comment_reactions_reaction_check", sql`${table.reaction} IN ('👍', '❤️', '😂', '😮', '😢', '👏')`),
+]);
+
 export const reportCommentNotifications = cscfeed.table("report_comment_notifications", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
   notificationType: text("notification_type").notNull().default("comment"),
+  actorName: text("actor_name"),
+  reaction: text("reaction"),
   accountId: bigint("account_id", { mode: "number" })
     .notNull()
     .references(() => accounts.id, { onDelete: "cascade" }),
@@ -127,8 +144,8 @@ export const reportCommentNotifications = cscfeed.table("report_comment_notifica
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   readAt: timestamp("read_at", { withTimezone: true }),
 }, (table) => [
-  uniqueIndex("report_comment_notifications_account_comment_unique")
-    .on(table.accountId, table.commentId)
+  uniqueIndex("report_comment_notifications_account_comment_type_unique")
+    .on(table.accountId, table.commentId, table.notificationType)
     .where(sql`${table.commentId} IS NOT NULL`),
   uniqueIndex("report_comment_notifications_account_report_unique")
     .on(table.accountId, table.reportId)

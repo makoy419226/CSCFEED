@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { reportCommentReactionEmojis } from "../src/comment-reactions.js";
 
 const projectColors = ["blue", "orange", "green", "purple"];
 const positiveId = z.coerce.number().int().positive();
@@ -128,6 +129,14 @@ export const reportFormSchema = z.object({
 
 export const reportCommentSchema = z.object({
   body: z.string().trim().min(1).max(2000),
+}).strict();
+export const reportCommentReactionParamsSchema = z.object({
+  id: positiveId,
+  commentId: positiveId,
+});
+export const reportCommentReactionSchema = z.object({
+  reaction: z.enum(reportCommentReactionEmojis),
+  active: z.boolean(),
 }).strict();
 
 export const deviceIdParamsSchema = z.object({ deviceId: positiveId });

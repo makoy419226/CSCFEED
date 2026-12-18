@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import Login from "./Login";
 import DevicesPage from "./DevicesPage";
+import { reportCommentReactions } from "./comment-reactions.js";
 import "./styles.css";
 
 function formatInputDate(date) {
@@ -417,8 +418,205 @@ function ReportFilePreview({ file, fileName, fileSizeBytes, reportId, fileId, on
   </div>;
 }
 
-function FullscreenPreviewModal({ fileName, closeOnOutsidePreview, onClose, children }) {
+function FullscreenPreviewModal({ fileName, transitionDirection, transitionKey, closeOnOutsidePreview, onClose, onPrevious, onNext, children }) {
   const closeButtonRef = useRef(null);
+  const swipeStartRef = useRef(null);
+
+  const handlePointerDown = (event) => {
+    if (event.pointerType !== "touch" || (!onPrevious && !onNext)) return;
+    swipeStartRef.current = { x: event.clientX, y: event.clientY };
+  };
+  const handlePointerUp = (event) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start || event.pointerType !== "touch") return;
+    const deltaX = event.clientX - start.x;
+    const deltaY = event.clientY - start.y;
+    if (Math.abs(deltaX) < 50 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) return;
+    if (deltaX > 0) onPrevious?.();
+    else onNext?.();
+  };
+
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      } else if (event.key === "ArrowLeft" && onPrevious) {
+        event.preventDefault();
+        onPrevious();
+      } else if (event.key === "ArrowRight" && onNext) {
+        event.preventDefault();
+        onNext();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [onClose, onPrevious, onNext]);
+
+  return createPortal(
+    <div className="fullscreen-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="fullscreen-preview-dialog" role="dialog" aria-modal="true" aria-label={`Full-screen preview of ${fileName}`}>
+        <div className="fullscreen-preview-heading">
+          <strong title={fileName}>{fileName}</strong>
+          <button ref={closeButtonRef} type="button" className="icon-button" aria-label="Close full-screen preview" onClick={onClose}><X size={19} /></button>
+        </div>
+        <div className="fullscreen-preview-stage" onClick={(event) => {
+          if (closeOnOutsidePreview && event.target === event.currentTarget) onClose();
+        }} onPointerDownCapture={handlePointerDown} onPointerUpCapture={handlePointerUp} onPointerCancel={() => { swipeStartRef.current = null; }}>
+          {onPrevious && <button type="button" className="fullscreen-preview-navigation fullscreen-preview-previous" aria-label="Previous file preview" onClick={onPrevious}><ChevronLeft size={24} /></button>}
+          <div
+            key={transitionKey}
+            className={`fullscreen-preview-content ${transitionDirection > 0 ? "fullscreen-preview-content-next" : transitionDirection < 0 ? "fullscreen-preview-content-previous" : ""}`}
+          >{children}</div>
+          {onNext && <button type="button" className="fullscreen-preview-navigation fullscreen-preview-next" aria-label="Next file preview" onClick={onNext}><ChevronRight size={24} /></button>}
+        </div>
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
+function FilePreviewCarousel({ files, ariaLabel, getFileKey, getFileName, renderPreview, onDownloadFile }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [fullScreenIndex, setFullScreenIndex] = useState(null);
+  const [fullScreenDirection, setFullScreenDirection] = useState(0);
+  const trackRef = useRef(null);
+  const closeFullScreen = useCallback(() => {
+    setFullScreenDirection(0);
+    setFullScreenIndex(null);
+  }, []);
+  const showPreviousFullScreen = useCallback(() => {
+    setFullScreenDirection(-1);
+    setFullScreenIndex((index) => Math.max(0, index - 1));
+  }, []);
+  const showNextFullScreen = useCallback(() => {
+    setFullScreenDirection(1);
+    setFullScreenIndex((index) => Math.min(files.length - 1, index + 1));
+  }, [files.length]);
+  const openFullScreen = (index) => {
+    setFullScreenDirection(0);
+    setFullScreenIndex(index);
+  };
+
+  useEffect(() => {
+    if (activeIndex >= files.length) setActiveIndex(Math.max(0, files.length - 1));
+  }, [activeIndex, files.length]);
+
+  const handleScroll = () => {
+    const track = trackRef.current;
+    if (!track || !track.clientWidth) return;
+    const nextIndex = Math.min(files.length - 1, Math.round(track.scrollLeft / track.clientWidth));
+    setActiveIndex((current) => current === nextIndex ? current : nextIndex);
+  };
+
+  const scrollToIndex = (index) => {
+    const track = trackRef.current;
+    if (!track) return;
+    track.scrollTo({ left: index * track.clientWidth, behavior: "smooth" });
+  };
+
+  return <div className="file-preview-carousel">
+    <div className="file-preview-carousel-toolbar">
+      <div className="file-preview-carousel-selection">
+        <span>{activeIndex + 1} of {files.length} files</span>
+        {files.length > 1 && <select
+          className="file-preview-carousel-select"
+          aria-label="Select document preview"
+          value={activeIndex}
+          onChange={(event) => scrollToIndex(Number(event.target.value))}
+        >
+          {files.map((file, index) => <option key={getFileKey(file, index)} value={index}>{getFileName(file)}</option>)}
+        </select>}
+      </div>
+      <div className="file-preview-carousel-controls">
+        {onDownloadFile && <button type="button" className="button button-secondary file-preview-download" aria-label={`Download ${getFileName(files[activeIndex])}`} onClick={() => onDownloadFile(files[activeIndex])}><ArrowDownToLine size={14} /> Download</button>}
+        {files.length > 1 && <>
+          <button type="button" className="icon-button" aria-label="Previous file preview" disabled={activeIndex === 0} onClick={() => scrollToIndex(activeIndex - 1)}><ChevronLeft size={16} /></button>
+          <button type="button" className="icon-button" aria-label="Next file preview" disabled={activeIndex === files.length - 1} onClick={() => scrollToIndex(activeIndex + 1)}><ChevronRight size={16} /></button>
+        </>}
+      </div>
+    </div>
+    <div ref={trackRef} className="file-preview-carousel-track" role="region" aria-label={ariaLabel} tabIndex={0} onScroll={handleScroll}>
+      {files.map((file, index) => <section
+        className="file-preview-carousel-slide"
+        key={getFileKey(file, index)}
+        aria-label={`File ${index + 1} of ${files.length}: ${getFileName(file)}`}
+      >
+        <div className="file-preview-carousel-slide-heading">
+          <strong className="file-preview-carousel-title" title={getFileName(file)}>{getFileName(file)}</strong>
+          {isInlinePreviewSupported(getFileName(file)) && <button type="button" className="icon-button" aria-label={`Open ${getFileName(file)} full screen`} onClick={() => openFullScreen(index)}><Maximize2 size={15} /></button>}
+        </div>
+        {Math.abs(index - activeIndex) <= 1
+          ? <div className={isInlinePreviewSupported(getFileName(file)) ? "file-preview-carousel-content file-preview-expandable" : "file-preview-carousel-content"} onClick={isInlinePreviewSupported(getFileName(file)) ? () => openFullScreen(index) : undefined}>{renderPreview(file)}</div>
+          : <div className="file-preview-message">Scroll to this file to load its preview.</div>}
+      </section>)}
+    </div>
+    {fullScreenIndex !== null && files[fullScreenIndex] && <FullscreenPreviewModal
+      fileName={getFileName(files[fullScreenIndex])}
+      transitionDirection={fullScreenDirection}
+      transitionKey={fullScreenIndex}
+      closeOnOutsidePreview={isImagePreview(getFileName(files[fullScreenIndex]))}
+      onClose={closeFullScreen}
+      onPrevious={fullScreenIndex > 0 ? showPreviousFullScreen : undefined}
+      onNext={fullScreenIndex < files.length - 1 ? showNextFullScreen : undefined}
+    >
+      {renderPreview(files[fullScreenIndex])}
+    </FullscreenPreviewModal>}
+  </div>;
+}
+
+function ReportPackageAction({ report, onDownload }) {
+  return <div className="report-package-action">
+    <div><strong>Report package</strong><small>PDF summary and all evidence files in one ZIP</small></div>
+    <button type="button" className="button button-secondary" aria-label={`Download PDF and evidence ZIP for ${report.title}`} onClick={() => onDownload(report)}><ArrowDownToLine size={15} /> Download</button>
+  </div>;
+}
+
+function ReportAttachments({ report, onDownload }) {
+  const files = report.files?.length ? report.files : [report];
+
+  return <div className="report-attachments">
+    <div className="report-attachment-preview">
+      <FilePreviewCarousel
+        key={report.id}
+        files={files}
+        ariaLabel={`Previews for ${report.title}`}
+        getFileKey={(file, index) => file.id || `${file.fileName}-${index}`}
+        getFileName={(file) => file.fileName}
+        onDownloadFile={(file) => onDownload(report, file)}
+        renderPreview={(file) => <ReportFilePreview
+          fileName={file.fileName}
+          fileSizeBytes={file.fileSizeBytes}
+          reportId={report.id}
+          fileId={file.id}
+          onDownload={() => onDownload(report, file)}
+        />}
+      />
+    </div>
+  </div>;
+}
+
+function CommentReactionsDialog({ comment, activeReaction, onClose, onFilterChange }) {
+  const closeButtonRef = useRef(null);
+  const reactions = comment.reactions || [];
+  const reactors = reactions.flatMap(({ reaction, reactors: reactionUsers }) =>
+    reactionUsers.map((reactor, index) => ({ ...reactor, reaction, key: `${reaction}-${reactor.name}-${index}` })),
+  );
+  const visibleReactors = activeReaction === "all"
+    ? reactors
+    : reactors.filter((reactor) => reactor.reaction === activeReaction);
 
   useEffect(() => {
     const previousFocus = document.activeElement;
@@ -442,109 +640,77 @@ function FullscreenPreviewModal({ fileName, closeOnOutsidePreview, onClose, chil
   }, [onClose]);
 
   return createPortal(
-    <div className="fullscreen-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section className="fullscreen-preview-dialog" role="dialog" aria-modal="true" aria-label={`Full-screen preview of ${fileName}`}>
-        <div className="fullscreen-preview-heading">
-          <strong title={fileName}>{fileName}</strong>
-          <button ref={closeButtonRef} type="button" className="icon-button" aria-label="Close full-screen preview" onClick={onClose}><X size={19} /></button>
+    <div className="comment-reactions-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="comment-reactions-dialog" role="dialog" aria-modal="true" aria-labelledby="comment-reactions-title">
+        <div className="comment-reactions-heading">
+          <strong id="comment-reactions-title">Reactions</strong>
+          <button ref={closeButtonRef} type="button" className="icon-button" aria-label="Close reactors" onClick={onClose}><X size={17} /></button>
         </div>
-        <div className="fullscreen-preview-stage" onClick={(event) => {
-          if (closeOnOutsidePreview && event.target === event.currentTarget) onClose();
-        }}>{children}</div>
+        <div className="comment-reactions-filters" aria-label="Filter reactors by reaction">
+          <button type="button" aria-pressed={activeReaction === "all"} onClick={() => onFilterChange("all")}>All <span>{reactors.length}</span></button>
+          {reactions.map(({ reaction, count }) => <button
+            type="button"
+            key={reaction}
+            aria-pressed={activeReaction === reaction}
+            onClick={() => onFilterChange(reaction)}
+          >{reaction} <span>{count}</span></button>)}
+        </div>
+        <div className="comment-reactor-list" role="list">
+          {visibleReactors.map((reactor) => {
+            const initials = reactor.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+            return <div className="comment-reactor-row" role="listitem" key={reactor.key}>
+              <span className="comment-reactor-avatar" aria-hidden="true">{initials}</span>
+              <strong>{reactor.name}</strong>
+              <span className="comment-reactor-emoji" aria-label={reportCommentReactions.find(({ emoji }) => emoji === reactor.reaction)?.label}>{reactor.reaction}</span>
+            </div>;
+          })}
+        </div>
       </section>
     </div>,
     document.body,
   );
 }
 
-function FilePreviewCarousel({ files, ariaLabel, getFileKey, getFileName, renderPreview }) {
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [fullScreenIndex, setFullScreenIndex] = useState(null);
-  const trackRef = useRef(null);
-  const closeFullScreen = useCallback(() => setFullScreenIndex(null), []);
+function CommentReactionBar({ comment, updatingReactions, onToggle }) {
+  const [activeReaction, setActiveReaction] = useState(null);
+  const closeDialog = useCallback(() => setActiveReaction(null), []);
+  const setReactionFilter = useCallback((reaction) => setActiveReaction(reaction), []);
+  const totalReactions = comment.reactions?.reduce((total, reaction) => total + reaction.count, 0) || 0;
 
-  useEffect(() => {
-    if (activeIndex >= files.length) setActiveIndex(Math.max(0, files.length - 1));
-  }, [activeIndex, files.length]);
-
-  const handleScroll = () => {
-    const track = trackRef.current;
-    if (!track || !track.clientWidth) return;
-    const nextIndex = Math.min(files.length - 1, Math.round(track.scrollLeft / track.clientWidth));
-    setActiveIndex((current) => current === nextIndex ? current : nextIndex);
-  };
-
-  const scrollToIndex = (index) => {
-    const track = trackRef.current;
-    if (!track) return;
-    track.scrollTo({ left: index * track.clientWidth, behavior: "smooth" });
-  };
-
-  return <div className="file-preview-carousel">
-    <div className="file-preview-carousel-toolbar">
-      <span>{activeIndex + 1} of {files.length} files</span>
-      {files.length > 1 && <div className="file-preview-carousel-controls">
-        <button type="button" className="icon-button" aria-label="Previous file preview" disabled={activeIndex === 0} onClick={() => scrollToIndex(activeIndex - 1)}><ChevronLeft size={16} /></button>
-        <button type="button" className="icon-button" aria-label="Next file preview" disabled={activeIndex === files.length - 1} onClick={() => scrollToIndex(activeIndex + 1)}><ChevronRight size={16} /></button>
-      </div>}
+  return <>
+    <div className="report-comment-reactions" role="group" aria-label={`Reactions to ${comment.authorName}'s comment`}>
+      {reportCommentReactions.map(({ emoji, label }) => {
+        const reaction = comment.reactions?.find((item) => item.reaction === emoji);
+        const requestKey = `${comment.id}:${emoji}`;
+        return <span className={`report-comment-reaction-chip ${reaction?.reactedByMe ? "report-comment-reaction-selected" : ""}`} key={emoji}>
+          <button
+            type="button"
+            className="report-comment-reaction"
+            aria-label={`React with ${label}`}
+            aria-pressed={Boolean(reaction?.reactedByMe)}
+            disabled={updatingReactions.has(requestKey)}
+            onClick={() => onToggle(comment, emoji)}
+          >{emoji}</button>
+          {reaction && <button
+            type="button"
+            className="report-comment-reaction-count"
+            aria-label={`View ${reaction.count} ${label} reactors`}
+            title={`See who reacted with ${label}`}
+            onClick={() => setActiveReaction(emoji)}
+          >{reaction.count}</button>}
+        </span>;
+      })}
+      {totalReactions > 0 && <button type="button" className="report-comment-reactor-open" onClick={() => setActiveReaction("all")}>
+        {totalReactions} {totalReactions === 1 ? "reaction" : "reactions"}
+      </button>}
     </div>
-    <div ref={trackRef} className="file-preview-carousel-track" role="region" aria-label={ariaLabel} tabIndex={0} onScroll={handleScroll}>
-      {files.map((file, index) => <section
-        className="file-preview-carousel-slide"
-        key={getFileKey(file, index)}
-        aria-label={`File ${index + 1} of ${files.length}: ${getFileName(file)}`}
-      >
-        <div className="file-preview-carousel-slide-heading">
-          <strong className="file-preview-carousel-title" title={getFileName(file)}>{getFileName(file)}</strong>
-          {isInlinePreviewSupported(getFileName(file)) && <button type="button" className="icon-button" aria-label={`Open ${getFileName(file)} full screen`} onClick={() => setFullScreenIndex(index)}><Maximize2 size={15} /></button>}
-        </div>
-        {Math.abs(index - activeIndex) <= 1
-          ? <div className={isInlinePreviewSupported(getFileName(file)) ? "file-preview-carousel-content file-preview-expandable" : "file-preview-carousel-content"} onClick={isInlinePreviewSupported(getFileName(file)) ? () => setFullScreenIndex(index) : undefined}>{renderPreview(file)}</div>
-          : <div className="file-preview-message">Scroll to this file to load its preview.</div>}
-      </section>)}
-    </div>
-    {fullScreenIndex !== null && files[fullScreenIndex] && <FullscreenPreviewModal
-      fileName={getFileName(files[fullScreenIndex])}
-      closeOnOutsidePreview={isImagePreview(getFileName(files[fullScreenIndex]))}
-      onClose={closeFullScreen}
-    >
-      {renderPreview(files[fullScreenIndex])}
-    </FullscreenPreviewModal>}
-  </div>;
-}
-
-function ReportAttachments({ report, onDownload }) {
-  const files = report.files?.length ? report.files : [report];
-
-  return <div className="report-attachments">
-    <div className="report-package-action">
-      <div><strong>Report package</strong><small>PDF summary and all evidence files in one ZIP</small></div>
-      <button type="button" className="button button-secondary" aria-label={`Download PDF and evidence ZIP for ${report.title}`} onClick={() => onDownload(report)}><ArrowDownToLine size={15} /> Download</button>
-    </div>
-    <div className="report-attachment-list">
-      {files.map((file, index) => <div className="report-attachment-row" key={file.id || `${file.fileName}-${index}`}>
-        <span className="file-icon"><FileText size={17} /></span>
-        <div><strong>{file.fileName}</strong><small>{file.type} · {file.fileSize}</small></div>
-        <button type="button" className="button button-secondary" aria-label={`Download ${file.fileName}`} onClick={() => onDownload(report, file)}><ArrowDownToLine size={15} /> Download</button>
-      </div>)}
-    </div>
-    <div className="report-attachment-preview">
-      <FilePreviewCarousel
-        key={report.id}
-        files={files}
-        ariaLabel={`Previews for ${report.title}`}
-        getFileKey={(file, index) => file.id || `${file.fileName}-${index}`}
-        getFileName={(file) => file.fileName}
-        renderPreview={(file) => <ReportFilePreview
-          fileName={file.fileName}
-          fileSizeBytes={file.fileSizeBytes}
-          reportId={report.id}
-          fileId={file.id}
-          onDownload={() => onDownload(report, file)}
-        />}
-      />
-    </div>
-  </div>;
+    {activeReaction && <CommentReactionsDialog
+      comment={comment}
+      activeReaction={activeReaction}
+      onClose={closeDialog}
+      onFilterChange={setReactionFilter}
+    />}
+  </>;
 }
 
 function ReportEditModal({ report, maxUploadBytes, isSaving, onClose, onSave, presencePhase }) {
@@ -843,6 +1009,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
   const [reportCommentsError, setReportCommentsError] = useState("");
   const [reportCommentDraft, setReportCommentDraft] = useState("");
   const [isSubmittingReportComment, setIsSubmittingReportComment] = useState(false);
+  const [updatingCommentReactions, setUpdatingCommentReactions] = useState(new Set());
   const [editingReport, setEditingReport] = useState(null);
   const [isSavingReport, setIsSavingReport] = useState(false);
   const [isProjectFormOpen, setIsProjectFormOpen] = useState(false);
@@ -1794,6 +1961,31 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       setReportCommentsError(error instanceof Error ? error.message : "Unable to post your comment.");
     } finally {
       setIsSubmittingReportComment(false);
+    }
+  };
+
+  const toggleReportCommentReaction = async (comment, reaction) => {
+    const requestKey = `${comment.id}:${reaction}`;
+    if (!selectedReport || updatingCommentReactions.has(requestKey)) return;
+    const active = !comment.reactions?.some((item) => item.reaction === reaction && item.reactedByMe);
+    setUpdatingCommentReactions((current) => new Set(current).add(requestKey));
+    setReportCommentsError("");
+    try {
+      const result = await apiRequest(
+        `/api/reports/${encodeURIComponent(selectedReport.id)}/comments/${encodeURIComponent(comment.id)}/reactions`,
+        { method: "PUT", body: { reaction, active } },
+      );
+      setReportComments((comments) => comments.map((item) => item.id === comment.id
+        ? { ...item, reactions: result.data }
+        : item));
+    } catch (error) {
+      setReportCommentsError(error instanceof Error ? error.message : "Unable to update this reaction.");
+    } finally {
+      setUpdatingCommentReactions((current) => {
+        const next = new Set(current);
+        next.delete(requestKey);
+        return next;
+      });
     }
   };
 
@@ -2749,12 +2941,16 @@ function Workspace({ user, onLogout, onUserUpdated }) {
             >
               <span className="notification-item-icon"><FileText size={16} /></span>
               <span className="notification-item-copy">
-                <strong>{notification.notificationType === "report" ? `${notification.authorName} uploaded a report` : `${notification.authorName} commented`}</strong>
+                <strong>{notification.notificationType === "report"
+                  ? `${notification.authorName} uploaded a report`
+                  : notification.notificationType === "reaction"
+                    ? `${notification.actorName} reacted ${notification.reaction} to your comment`
+                    : `${notification.authorName} commented`}</strong>
                 <small>{notification.projectName} · {notification.reportTitle}</small>
                 <span>{notification.body || "A new report was shared with your project."}</span>
                 <time dateTime={notification.createdAt}>{formatDateTime(notification.createdAt)}</time>
               </span>
-            </button>) : <div className="notification-center-empty"><Bell size={22} /><strong>No notifications</strong><span>New comments on your project reports will appear here.</span></div>}
+            </button>) : <div className="notification-center-empty"><Bell size={22} /><strong>No notifications</strong><span>New comments, reactions, and report uploads will appear here.</span></div>}
           </div>
         </aside>
       </div>}</AnimatedPresence>
@@ -2864,13 +3060,16 @@ function Workspace({ user, onLogout, onUserUpdated }) {
       <AnimatedPresence show={Boolean(selectedReport)}>{selectedReport && <div className="modal-backdrop report-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedReport(null); }}>
         <section className="upload-modal report-detail-modal" role="dialog" aria-modal="true" aria-labelledby="report-detail-title">
           <div className="modal-heading"><div><span className="modal-icon"><FileText size={19} /></span><div><h2 id="report-detail-title">{selectedReport.title}</h2><p>Report details and attached document</p></div></div><div className="report-detail-heading-actions">{canEditReports && <button type="button" className="button button-secondary" onClick={() => setEditingReport(selectedReport)}><Pencil size={15} /> Edit report</button>}<button className="icon-button" aria-label="Close report details" onClick={() => setSelectedReport(null)}><X size={19} /></button></div></div>
-          <dl className="report-detail-grid">
-            <div><dt>Project</dt><dd>{selectedReport.projectName || projects.find((item) => item.id === selectedReport.projectId)?.name || "Project"}</dd></div>
-            <div><dt>Report date</dt><dd>{formatDate(selectedReport.date)}<small className="recorded-time">{formatTime(selectedReport.createdAt)}</small></dd></div>
-            <div><dt>Uploaded by</dt><dd>{selectedReport.user}{selectedReport.designation && <span> · {selectedReport.designation}</span>}</dd></div>
-            <div><dt>Attachments</dt><dd>{selectedReport.files?.length || 1} file{(selectedReport.files?.length || 1) === 1 ? "" : "s"}</dd></div>
-            <div className="report-detail-description"><dt>Description</dt><dd>{selectedReport.description || "No description provided."}</dd></div>
-          </dl>
+          <section className="report-summary-card" aria-label="Report summary">
+            <dl className="report-detail-grid">
+              <div><dt>Project</dt><dd>{selectedReport.projectName || projects.find((item) => item.id === selectedReport.projectId)?.name || "Project"}</dd></div>
+              <div><dt>Report date</dt><dd>{formatDate(selectedReport.date)}<small className="recorded-time">{formatTime(selectedReport.createdAt)}</small></dd></div>
+              <div><dt>Uploaded by</dt><dd>{selectedReport.user}{selectedReport.designation && <span> · {selectedReport.designation}</span>}</dd></div>
+              <div><dt>Attachments</dt><dd>{selectedReport.files?.length || 1} file{(selectedReport.files?.length || 1) === 1 ? "" : "s"}</dd></div>
+              <div className="report-detail-description"><dt>Description</dt><dd>{selectedReport.description || "No description provided."}</dd></div>
+            </dl>
+            <ReportPackageAction report={selectedReport} onDownload={downloadReport} />
+          </section>
           <ReportAttachments report={selectedReport} onDownload={downloadReport} />
           <section className="report-comments" aria-labelledby="report-comments-title">
             <div className="report-comments-heading"><h3 id="report-comments-title">Project comments</h3><span>{reportCommentSearch.trim() ? `${filteredReportComments.length} / ${reportComments.length}` : reportComments.length}</span></div>
@@ -2880,6 +3079,11 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                 {filteredReportComments.map((comment) => <li id={`report-comment-${comment.id}`} key={comment.id}>
                   <div className="report-comment-author"><strong>{comment.authorName}</strong><span>{comment.authorDesignation ? `${comment.authorDesignation} · ` : ""}{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true }).format(new Date(comment.createdAt))}</span></div>
                   <p>{comment.body}</p>
+                  <CommentReactionBar
+                    comment={comment}
+                    updatingReactions={updatingCommentReactions}
+                    onToggle={toggleReportCommentReaction}
+                  />
                 </li>)}
               </ol> : <p className="report-comments-status">No comments match that filter.</p> : !reportCommentsError && <p className="report-comments-status">No comments yet.</p>}
             {reportCommentsError && <p className="field-error" role="alert">{reportCommentsError}</p>}
