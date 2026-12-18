@@ -2612,7 +2612,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
                     : activePage === "Reports" ? <FileText size={17} />
                       : <LayoutDashboard size={17} />}
             </span>
-            <span className="breadcrumb-current" aria-current="page">{activePage}</span>
+            {activePage !== "Manpower" && <span className="breadcrumb-current" aria-current="page">{activePage}</span>}
           </div>
           <div className="topbar-actions">
             <span className="secure-label"><ShieldCheck size={15} /> Signed in</span>
@@ -2655,7 +2655,7 @@ function Workspace({ user, onLogout, onUserUpdated }) {
           </div>
         </header>
 
-        <div className="page-content">
+        <div className={`page-content ${activePage === "Manpower" ? "page-content-manpower" : ""}`}>
           <ScreenTransition screenKey={isDataLoading ? "loading" : activePage}>
             {isDataLoading ? (
             <div className="auth-loading" role="status">Loading workspace data…</div>
@@ -4130,17 +4130,8 @@ function ManpowerPage({
 
   return <section className="manpower-page">
     <div className="page-heading">
-      <div>
-        <div className="eyebrow"><span className="eyebrow-dot" /> ACCOUNT MANAGEMENT</div>
-        <h1>Manpower accounts</h1>
-        <p>Manage manpower accounts and Project Manager appointments. Existing Admin accounts retain separate administrator access.</p>
-      </div>
-      {canAddAccounts && <button className="button button-primary" onClick={onAdd}><Plus size={17} /> Add manpower</button>}
+      <h1>Manpower accounts</h1>
     </div>
-    <aside className="admin-rights-note" aria-label="Administrator permissions">
-      <ShieldCheck size={17} />
-      <span><strong>Admins can view and download all reports, view manpower passwords, create projects, transfer employee assignments, and appoint or assign Project Managers.</strong> They cannot change or remove passwords, edit or delete accounts, edit or delete existing projects, or edit, archive, or delete reports. The Super User alone can set or clear passwords, grant or revoke Admin access, change account details, and open Settings; Admins cannot alter the Super User account. Unassigned employees can view all active projects and submit reports to any of them. Assigned employees can view assigned projects, submit reports, and comment on reports shared with those projects; their existing reports stay in their personal report history after a transfer. Project transfers are recorded below. Appointed admins sign in with Punch ID only when no password is set.</span>
-    </aside>
     <div className="manpower-tabs" role="tablist" aria-label="Manpower views">
       <button id="manpower-directory-tab" className={`manpower-tab ${activeManpowerTab === "directory" ? "manpower-tab-active" : ""}`} type="button" role="tab" aria-selected={activeManpowerTab === "directory"} aria-controls="manpower-directory-panel" onClick={() => { setActiveManpowerTab("directory"); setIsTrackRecordPopoverOpen(false); }}>Employee directory</button>
       <button id="manpower-track-record-tab" className={`manpower-tab ${activeManpowerTab === "track-record" ? "manpower-tab-active" : ""}`} type="button" role="tab" aria-selected={activeManpowerTab === "track-record"} aria-controls="manpower-track-record-panel" onClick={() => setActiveManpowerTab("track-record")}>Employee track record</button>
@@ -4152,6 +4143,7 @@ function ManpowerPage({
     <section className="report-section" aria-labelledby="manpower-list-heading">
       <div className="section-heading">
         <div><h2 id="manpower-list-heading">Employee directory</h2><p>{people.length} of {total} manpower accounts</p></div>
+        {canAddAccounts && <button type="button" className="button button-primary" onClick={onAdd}><Plus size={17} /> Add manpower</button>}
       </div>
       <div className="filters">
         <label className="search-field manpower-search"><Search size={17} /><input aria-label="Search manpower" placeholder="Search by Punch ID, name, or designation..." value={query} onChange={(event) => onSearch(event.target.value)} /></label>
