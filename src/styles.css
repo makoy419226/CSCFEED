@@ -1,5 +1,5 @@
 :root {
-  --font-system: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-system: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-family: var(--font-system);
   color: #1e1e1e;
   background: #f5f7fa;
